@@ -2329,7 +2329,7 @@ public class ConfigWindow : Window, IDisposable
                     ImGui.SameLine();
                     UiGui.TextDisabled("(?)");
                     if (ImGui.IsItemHovered())
-                        UiGui.SetTooltip("Checks rank before each race. Uses RaceChocoboManager when loaded, then opens /goldsaucer and reads GoldSaucerInfo node 21 as fallback. Rank 50 stops the daily racing task before another queue.");
+                        UiGui.SetTooltip("Checks the registered chocobo's rank before each race and opens the Gold Saucer racing tab if needed. Rank 50 stops the daily racing task before another queue.");
                     }
 
                     ImGui.Unindent();

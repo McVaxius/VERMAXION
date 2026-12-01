@@ -1,3 +1,8 @@
+Unreleased - Chocobo racing
+
+- Rank protection waits for the registered racing chocobo data, opening the Gold Saucer racing tab when needed. The rank test reads the same source.
+- Always Race checks the reward-bearing Random race in Duty Finder and verifies the native queue, pop, and race result before counting a race.
+
 2026-11-28 - 3.0.0.25 - Backdrop memory
 
 - Release the previous backdrop while interface fonts reload. The selected backdrop returns when the window is ready.
