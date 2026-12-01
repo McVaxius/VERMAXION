@@ -7,9 +7,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>3.0.0.26</Version>
-    <FileVersion>3.0.0.26</FileVersion>
-    <AssemblyVersion>3.0.0.26</AssemblyVersion>
+    <Version>3.0.0.27</Version>
+    <FileVersion>3.0.0.27</FileVersion>
+    <AssemblyVersion>3.0.0.27</AssemblyVersion>
     <PackageProjectUrl>https://github.com/McVaxius/VERMAXION</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <IsPackable>false</IsPackable>

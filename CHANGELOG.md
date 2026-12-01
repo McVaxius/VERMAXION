@@ -1,4 +1,4 @@
-Unreleased - Chocobo racing
+2026-12-01 - 3.0.0.27 - Chocobo racing
 
 - Rank protection waits for the registered racing chocobo data, opening the Gold Saucer racing tab when needed. The rank test reads the same source.
 - Always Race checks the reward-bearing Random race in Duty Finder and verifies the native queue, pop, and race result before counting a race.
