@@ -1,3 +1,7 @@
+2026-12-01 - 3.0.0.26 - Dalamud compatibility
+
+- **Updated Dalamud compatibility.** Rebuilt for Dalamud 15.0.4.2.
+
 2026-11-28 - 3.0.0.25 - Backdrop memory
 
 - Release the previous backdrop while interface fonts reload. The selected backdrop returns when the window is ready.
