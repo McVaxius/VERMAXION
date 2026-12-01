@@ -511,11 +511,11 @@ public class MainWindow : Window, IDisposable
             UIConstants.SameLineIfFits("Test Chocobo Rank");
             if (UIConstants.Button("Test Chocobo Rank"))
             {
-                Plugin.Log.Information("[UI] Testing racing chocobo rank from GoldSaucerInfo node 21");
+                Plugin.Log.Information("[UI] Checking the registered racing chocobo rank");
                 plugin.RunDashboardAction(plugin.ChocoboRaceService.RequestGoldSaucerRankTest);
             }
             if (ImGui.IsItemHovered())
-                UiGui.SetTooltip("Opens /goldsaucer and reads GoldSaucerInfo node 21, the fallback used when RaceChocoboManager is not loaded.");
+                UiGui.SetTooltip("Checks the registered chocobo rank and opens the Gold Saucer racing tab if its data must be loaded. This check never queues a race.");
             UiGui.TextDisabled(UiText.F($"Chocobo rank test: {plugin.ChocoboRaceService.GoldSaucerRankTestStatus}"));
 
             // BUTTON PRESSES

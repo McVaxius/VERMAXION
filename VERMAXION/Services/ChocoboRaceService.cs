@@ -4,6 +4,7 @@ using Dalamud.Game.Command;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -30,13 +31,14 @@ public class ChocoboRaceService : IDisposable
     private readonly LifestreamIPC lifestream;
     private readonly Func<string?> progressionStartBlock;
 
-    // Open the Gold Saucer duty pane through the same CFC anchor used in the older working path,
-    // then select Chocobo Racing by row for characters that have the full set unlocked.
-    private const uint ChocoboRaceAnchorCfcId = 576;
     private const uint InitialRaceCfcId = 497;
     private const uint SagoliiRouletteId = 18;
-    private const int ChocoboRaceSelectionIndex = 10;
+    internal const byte RandomRaceRouletteId = 21;
+    private const int FirstRacingCourseCfcId = 497;
+    private const int LastRacingCourseCfcId = 535;
     private const byte MaxRaceChocoboRank = 50;
+    private const string GoldSaucerInfoAddon = "GoldSaucerInfo";
+    private const string RacingChocoboPage = "GSInfoChocoboParam";
 
     private bool isActive = false;
     private ChocoboState state = ChocoboState.Idle;
@@ -46,10 +48,20 @@ public class ChocoboRaceService : IDisposable
     private bool joinAttempted = false;
     private bool dutySelected = false;
     private bool nativeRacingCategorySelected;
-    private int dutySelectionAttempts = 0;
     private DateTime lastJoinRetry = DateTime.MinValue;
+    private bool ordinarySelectionClearRequested;
+    private bool ordinaryRowCheckRequested;
+    private int ordinaryQueueBeforeJoin;
+    private int ordinaryOwnedQueue;
+    private uint ordinaryPoppedCourse;
+    private bool ordinaryRaceAdmitted;
     private uint returnHomeOriginTerritory;
     private string rankGateCheckReason = string.Empty;
+    private DateTime nextRankProbeAt;
+    private bool rankWindowRequested;
+    private nint ownedRankWindow;
+    private bool rankTabRequested;
+    private ulong racingCharacterId;
     private bool targetCycleEnabledForBatch;
     private bool startNewProductionBatch;
     private bool collectAndPauseForBatch;
@@ -84,8 +96,6 @@ public class ChocoboRaceService : IDisposable
         WaitingForTargetCycle,
         UnlockingPrerequisite,
         CheckingRaceChocoboRank,
-        OpeningGoldSaucerRankCheck,
-        ReadingGoldSaucerRankCheck,
         ReturningHome,
         WaitingForHomeReady,
         OpeningDutyFinder,
@@ -96,7 +106,6 @@ public class ChocoboRaceService : IDisposable
         WaitingForResult,
         DismissingResult,
         WaitingForPlayerAvailable,
-        TestingGoldSaucerOpen,
         TestingGoldSaucerRank,
         Complete,
         Failed,
@@ -119,8 +128,6 @@ public class ChocoboRaceService : IDisposable
         ChocoboState.UnlockingPrerequisite => targetCycleStatusReason,
         ChocoboState.Deferred => $"Deferred: {targetCycleStatusReason}",
         ChocoboState.CheckingRaceChocoboRank => $"Checking rank before race {Math.Min(currentAttempt + 1, maxAttempts)}/{maxAttempts}",
-        ChocoboState.OpeningGoldSaucerRankCheck => $"Opening GoldSaucerInfo rank fallback ({currentAttempt}/{maxAttempts})",
-        ChocoboState.ReadingGoldSaucerRankCheck => $"Reading GoldSaucerInfo rank fallback ({currentAttempt}/{maxAttempts})",
         _ => $"{state} ({currentAttempt}/{maxAttempts})",
     };
     public string GoldSaucerRankTestStatus { get; private set; } = "Not tested yet.";
@@ -150,6 +157,7 @@ public class ChocoboRaceService : IDisposable
     public bool Start(bool resume = false, bool startNewBatch = false, bool collectAndPause = false)
     {
         if (IsActive) return false;
+        racingCharacterId = Plugin.PlayerState.ContentId;
         resumeTargetCycle = resume;
         startNewProductionBatch = startNewBatch;
         collectAndPauseForBatch = collectAndPause;
@@ -161,7 +169,6 @@ public class ChocoboRaceService : IDisposable
         currentAttempt = 0;
         joinAttempted = false;
         dutySelected = false;
-        dutySelectionAttempts = 0;
         lastJoinRetry = DateTime.MinValue;
         returnHomeOriginTerritory = 0;
         targetCycleEnabledForBatch = false;
@@ -183,7 +190,7 @@ public class ChocoboRaceService : IDisposable
                 return Defer("Choke-abo reports breeding with no race chocobo ready.");
 
             BeginNextRace();
-            return true;
+            return IsActive;
         }
 
         if (activeConfig == null)
@@ -228,6 +235,12 @@ public class ChocoboRaceService : IDisposable
 
     private void BeginNextRace()
     {
+        if (!targetCycleEnabledForBatch && (IsQueued() || condition[ConditionFlag.BoundByDuty]))
+        {
+            Defer("An existing duty or queue is active. Start Chocobo Racing again after it settles.");
+            return;
+        }
+
         if (targetCycleEnabledForBatch && IsRacingTerritory() && condition[ConditionFlag.BoundByDuty])
         {
             SetState(ChocoboState.InDuty);
@@ -281,19 +294,15 @@ public class ChocoboRaceService : IDisposable
             return;
         }
 
-        currentAttempt = 0;
-        maxAttempts = 1;
-        joinAttempted = false;
-        dutySelected = false;
-        dutySelectionAttempts = 0;
-        GoldSaucerRankTestStatus = "Opening GoldSaucerInfo for rank test...";
-        log.Information("[ChocoboRankTest] Opening GoldSaucerInfo with /goldsaucer");
-        CommandHelper.SendCommand("/goldsaucer");
-        SetState(ChocoboState.TestingGoldSaucerOpen);
+        racingCharacterId = Plugin.PlayerState.ContentId;
+        GoldSaucerRankTestStatus = "Checking the registered racing chocobo...";
+        BeginRankProbe(ChocoboState.TestingGoldSaucerRank);
     }
 
     public void Reset()
     {
+        CloseRankWindow();
+        racingCharacterId = 0;
         waitingForChokeAbo = false;
         ReleaseTutorialKey();
         StopOwnedUnlockQuest();
@@ -307,7 +316,6 @@ public class ChocoboRaceService : IDisposable
         currentAttempt = 0;
         joinAttempted = false;
         dutySelected = false;
-        dutySelectionAttempts = 0;
         lastJoinRetry = DateTime.MinValue;
         returnHomeOriginTerritory = 0;
         rankGateCheckReason = string.Empty;
@@ -328,6 +336,7 @@ public class ChocoboRaceService : IDisposable
 
     public void Dispose()
     {
+        CloseRankWindow();
         ReleaseTutorialKey();
         GameHelpers.KeyUp(VirtualKey.W);
         TrackAllowance(forceSave: true);
@@ -524,30 +533,113 @@ public class ChocoboRaceService : IDisposable
         }
     }
 
-    private unsafe bool TryReadLoadedRaceChocoboManagerRank(out int currentRank)
+    private static unsafe bool TryReadLoadedRaceChocoboManagerRank(out int currentRank)
     {
-        currentRank = 0;
-        try
-        {
-            var manager = RaceChocoboManager.Instance();
-            if (manager == null || manager->State != RaceChocoboManager.RaceChocoboState.Loaded)
-            {
-                log.Debug("[ChocoboRace] RaceChocoboManager is not loaded; using GoldSaucerInfo rank fallback");
-                return false;
-            }
-
-            currentRank = manager->Rank;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            log.Warning($"[ChocoboRace] Failed to read RaceChocoboManager rank; using GoldSaucerInfo fallback: {ex.Message}");
-            return false;
-        }
+        var manager = RaceChocoboManager.Instance();
+        currentRank = manager != null && manager->State == RaceChocoboManager.RaceChocoboState.Loaded
+            ? manager->Rank : 0;
+        return IsValidRaceChocoboRank(currentRank);
     }
 
-    private static bool TryParseRaceChocoboRank(string rawText, out int rank)
-        => int.TryParse(rawText.Trim(), out rank);
+    internal static bool IsValidRaceChocoboRank(int rank) => rank is >= 1 and <= MaxRaceChocoboRank;
+
+    private void BeginRankProbe(ChocoboState probeState)
+    {
+        CloseRankWindow();
+        nextRankProbeAt = DateTime.MinValue;
+        SetState(probeState);
+    }
+
+    private void CloseRankWindow()
+    {
+        if (ownedRankWindow != 0)
+        {
+            var window = Plugin.GameGui.GetAddonByName(GoldSaucerInfoAddon);
+            if (!window.IsNull && window.Address == ownedRankWindow && window.IsVisible && window.IsReady)
+                GameHelpers.TryFireReadyAddonCallback(GoldSaucerInfoAddon, true, -1);
+        }
+
+        ownedRankWindow = 0;
+        rankWindowRequested = false;
+        rankTabRequested = false;
+    }
+
+    private void UpdateRankProbe(double elapsed, bool diagnostic)
+    {
+        if (!diagnostic && !IsRankGateEnabled())
+        {
+            CloseRankWindow();
+            ContinueToNextRaceQueue();
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < nextRankProbeAt)
+            return;
+        nextRankProbeAt = now.AddMilliseconds(350);
+
+        if (TryReadLoadedRaceChocoboManagerRank(out var rank))
+        {
+            CloseRankWindow();
+            if (diagnostic)
+            {
+                GoldSaucerRankTestStatus = $"Registered racing chocobo rank {rank} from RaceChocoboManager.";
+                Plugin.ChatGui.Print($"[Vermaxion] {GoldSaucerRankTestStatus}");
+                SetState(ChocoboState.Complete);
+            }
+            else
+                EvaluateRankGateResult(rank, "RaceChocoboManager");
+            return;
+        }
+
+        var window = Plugin.GameGui.GetAddonByName(GoldSaucerInfoAddon);
+        var page = Plugin.GameGui.GetAddonByName(RacingChocoboPage);
+        var windowVisible = !window.IsNull && window.IsVisible;
+        var racingPageReady = !page.IsNull && page.IsVisible && page.IsReady;
+        if (elapsed >= 20)
+        {
+            var detail = $"No valid registered rank after 20 seconds (Gold Saucer ready={windowVisible && window.IsReady}, racing tab ready={racingPageReady}).";
+            if (diagnostic)
+            {
+                CloseRankWindow();
+                GoldSaucerRankTestStatus = detail;
+                Plugin.ChatGui.Print($"[Vermaxion] {detail}");
+                SetState(ChocoboState.Failed);
+            }
+            else
+                FailRankGate(detail);
+            return;
+        }
+
+        if (!windowVisible)
+        {
+            if (ownedRankWindow != 0)
+            {
+                // The user closed the window. Give the manager time to finish loading.
+                ownedRankWindow = 0;
+                rankTabRequested = true;
+            }
+            else if (!rankWindowRequested && elapsed >= 0.5 && GameHelpers.IsPlayerAvailable())
+            {
+                rankWindowRequested = true;
+                log.Information("[ChocoboRace] Opening Gold Saucer to load the registered racing chocobo");
+                CommandHelper.SendCommand("/goldsaucer");
+            }
+            return;
+        }
+
+        if (!window.IsReady)
+            return;
+        if (rankWindowRequested && !rankTabRequested && ownedRankWindow == 0)
+        {
+            ownedRankWindow = window.Address;
+            nextRankProbeAt = now.AddSeconds(1);
+            return;
+        }
+
+        if (!rankTabRequested && !racingPageReady)
+            rankTabRequested = GameHelpers.TryClickNativeButton(GoldSaucerInfoAddon, null, 4);
+    }
 
     private void BeginRankGateCheckForNextRace()
     {
@@ -555,7 +647,7 @@ public class ChocoboRaceService : IDisposable
             ? "before first race"
             : $"before race {currentAttempt + 1}/{maxAttempts}";
         log.Information($"[ChocoboRace] Checking racing chocobo rank {rankGateCheckReason}");
-        SetState(ChocoboState.CheckingRaceChocoboRank);
+        BeginRankProbe(ChocoboState.CheckingRaceChocoboRank);
     }
 
     private void StartFirstManualRace()
@@ -591,16 +683,14 @@ public class ChocoboRaceService : IDisposable
 
     private void FailRankGate(string reason)
     {
-        GameHelpers.TryCloseAddonByCallback("GoldSaucerInfo");
+        CloseRankWindow();
         log.Warning($"[ChocoboRace] Could not read racing chocobo rank {rankGateCheckReason}: {reason}. Rank-50 skip is enabled, so the daily racing task is failing instead of racing blind.");
         SetState(ChocoboState.Failed);
     }
 
     private void EvaluateRankGateResult(int rank, string source)
     {
-        GameHelpers.TryCloseAddonByCallback("GoldSaucerInfo");
-
-        if (rank >= MaxRaceChocoboRank)
+        if (rank == MaxRaceChocoboRank)
         {
             CompleteBecauseRaceChocoboIsMaxRank(rank, source);
             return;
@@ -611,7 +701,6 @@ public class ChocoboRaceService : IDisposable
 
     /// <summary>
     /// Open the Duty Finder to a specific duty using AgentContentsFinder.
-    /// The manual Chocobo fallback then selects the Chocobo Racing row from ContentsFinder.
     /// </summary>
     /// <param name="contentFinderConditionId">ContentFinderCondition row ID</param>
     public static unsafe bool OpenDutyFinder(uint contentFinderConditionId)
@@ -651,7 +740,7 @@ public class ChocoboRaceService : IDisposable
             state == ChocoboState.Deferred)
             return;
 
-        if (targetCycleEnabledForBatch && (Plugin.PlayerState.ContentId != progressionContentId || !Plugin.ClientState.IsLoggedIn))
+        if (!Plugin.ClientState.IsLoggedIn || Plugin.PlayerState.ContentId != racingCharacterId)
         {
             Reset();
             return;
@@ -691,63 +780,8 @@ public class ChocoboRaceService : IDisposable
                 return;
 
             case ChocoboState.CheckingRaceChocoboRank:
-                if (elapsed < 0.1)
-                    return;
-
-                if (!IsRankGateEnabled())
-                {
-                    log.Information("[ChocoboRace] Rank-50 skip disabled while checking rank; continuing without rank gate");
-                    ContinueToNextRaceQueue();
-                    return;
-                }
-
-                if (TryReadLoadedRaceChocoboManagerRank(out var managerRank))
-                {
-                    EvaluateRankGateResult(managerRank, "RaceChocoboManager");
-                    return;
-                }
-
-                log.Information("[ChocoboRace] Opening GoldSaucerInfo with /goldsaucer for rank fallback");
-                CommandHelper.SendCommand("/goldsaucer");
-                SetState(ChocoboState.OpeningGoldSaucerRankCheck);
-                return;
-
-            case ChocoboState.OpeningGoldSaucerRankCheck:
-                if (elapsed < 0.5)
-                    return;
-
-                if (GameHelpers.IsAddonVisible("GoldSaucerInfo"))
-                {
-                    log.Information("[ChocoboRace] GoldSaucerInfo visible; reading node 21 for rank fallback");
-                    SetState(ChocoboState.ReadingGoldSaucerRankCheck);
-                    return;
-                }
-
-                if (elapsed > 10)
-                {
-                    FailRankGate("GoldSaucerInfo did not open within 10 seconds");
-                    return;
-                }
-                return;
-
-            case ChocoboState.ReadingGoldSaucerRankCheck:
-                if (elapsed < 0.2)
-                    return;
-
-                if (!GameHelpers.TryGetAddonText("GoldSaucerInfo", 21u, out var rawRankText))
-                {
-                    FailRankGate("GoldSaucerInfo node 21 text was unavailable");
-                    return;
-                }
-
-                if (!TryParseRaceChocoboRank(rawRankText, out var fallbackRank))
-                {
-                    FailRankGate($"GoldSaucerInfo node 21 text '{rawRankText}' was not numeric");
-                    return;
-                }
-
-                log.Information($"[ChocoboRace] GoldSaucerInfo node 21 text='{rawRankText}', parsed rank={fallbackRank}");
-                EvaluateRankGateResult(fallbackRank, "GoldSaucerInfo node 21");
+            case ChocoboState.TestingGoldSaucerRank:
+                UpdateRankProbe(elapsed, state == ChocoboState.TestingGoldSaucerRank);
                 return;
 
             case ChocoboState.ReturningHome:
@@ -785,12 +819,11 @@ public class ChocoboRaceService : IDisposable
                 if (elapsed < 1) return;
                 log.Information($"[ChocoboRace] Starting Chocobo Racing queue (attempt {currentAttempt + 1}/{maxAttempts})");
                 
-                if (OpenDutyFinder(targetCycleEnabledForBatch ? InitialRaceCfcId : ChocoboRaceAnchorCfcId))
+                if (targetCycleEnabledForBatch ? OpenDutyFinder(InitialRaceCfcId) : OpenOrdinaryRaceDutyFinder())
                 {
                     joinAttempted = false;
                     dutySelected = false;
                     nativeRacingCategorySelected = false;
-                    dutySelectionAttempts = 0;
                     lastJoinRetry = DateTime.MinValue;
                     SetState(ChocoboState.QueueingForDuty);
                 }
@@ -802,12 +835,9 @@ public class ChocoboRaceService : IDisposable
                 break;
 
             case ChocoboState.QueueingForDuty:
-                // Restore the older ContentsFinder-driven path for the normal unlocked case:
-                // clear selection, pick the Chocobo Racing row, then press Join.
-                if (elapsed < 6) return;
-
                 if (targetCycleEnabledForBatch)
                 {
+                    if (elapsed < 6) return;
                     if (IsQueued() && HasOwnedNativeQueue())
                     {
                         SetState(ChocoboState.WaitingForDutyPop);
@@ -853,64 +883,20 @@ public class ChocoboRaceService : IDisposable
                     Defer("The observed Sagolii Road selection or Join control could not be verified.");
                     return;
                 }
-                
-                if (GameHelpers.IsAddonVisible("ContentsFinder"))
-                {
-                    if (currentAttempt == 0 && elapsed < 6.5)
-                    {
-                        log.Information("[ChocoboRace] Clearing duty selection for first run");
-                        GameHelpers.FireAddonCallback("ContentsFinder", true, 12, 1);
-                        return;
-                    }
-
-                    if (!dutySelected)
-                    {
-                        log.Information($"[ChocoboRace] Selecting Chocobo Racing row {ChocoboRaceSelectionIndex} from ContentsFinder");
-                        GameHelpers.FireAddonCallback("ContentsFinder", true, 3, ChocoboRaceSelectionIndex);
-                        dutySelectionAttempts++;
-                        dutySelected = true;
-
-                        log.Information("[ChocoboRace] Clicking Join after Chocobo selection");
-                        GameHelpers.FireAddonCallback("ContentsFinder", true, 12, 0);
-                        joinAttempted = true;
-                        lastJoinRetry = DateTime.UtcNow;
-                        return;
-                    }
-
-                    if (!joinAttempted && elapsed > 8)
-                    {
-                        log.Information("[ChocoboRace] Duty selected, clicking Join");
-                        GameHelpers.FireAddonCallback("ContentsFinder", true, 12, 0);
-                        joinAttempted = true;
-                        lastJoinRetry = DateTime.UtcNow;
-                    }
-                    else if (joinAttempted && (DateTime.UtcNow - lastJoinRetry).TotalSeconds >= 5)
-                    {
-                        log.Information($"[ChocoboRace] ContentsFinder still visible after {elapsed:F1}s, retrying Join");
-                        GameHelpers.FireAddonCallback("ContentsFinder", true, 12, 0);
-                        lastJoinRetry = DateTime.UtcNow;
-                    }
-                }
-
-                if (joinAttempted &&
-                    (condition[ConditionFlag.WaitingForDutyFinder] || condition[ConditionFlag.WaitingForDuty]))
-                {
-                    log.Information("[ChocoboRace] Duty queue registered, waiting for race pop");
-                    SetState(ChocoboState.WaitingForDutyPop);
-                }
-                else if (joinAttempted && elapsed > 8 && !GameHelpers.IsAddonVisible("ContentsFinder"))
-                {
-                    log.Information("[ChocoboRace] ContentsFinder closed, waiting for duty pop");
-                    SetState(ChocoboState.WaitingForDutyPop);
-                }
-                else if (elapsed > 30)
-                {
-                    log.Warning($"[ChocoboRace] Timeout waiting for queue registration after selection attempts={dutySelectionAttempts}, retrying");
-                    SetState(ChocoboState.OpeningDutyFinder);
-                }
-                break;
+                UpdateOrdinaryRaceRegistration(elapsed);
+                return;
 
             case ChocoboState.WaitingForDutyPop:
+                if (!targetCycleEnabledForBatch)
+                {
+                    if (TryReadOrdinaryRacePop(out ordinaryPoppedCourse))
+                        SetState(ChocoboState.ClickingCommence);
+                    else if (condition[ConditionFlag.BoundByDuty] || elapsed >= 120 &&
+                        (!TryReadOrdinaryQueue(out var stamp) || stamp != ordinaryOwnedQueue))
+                        FailOrdinaryRace("A matching pop for the owned Chocobo Racing queue was not confirmed.");
+                    return;
+                }
+
                 // Check for ContentsFinderConfirm addon (duty pop)
                 if (GameHelpers.IsAddonVisible("ContentsFinderConfirm"))
                 {
@@ -932,7 +918,20 @@ public class ChocoboRaceService : IDisposable
 
             case ChocoboState.ClickingCommence:
                 if (elapsed < 1) return;
-                if (targetCycleEnabledForBatch && !HasOwnedNativeQueue())
+                if (!targetCycleEnabledForBatch)
+                {
+                    if (!TryReadOrdinaryRacePop(out ordinaryPoppedCourse))
+                    {
+                        SetState(ChocoboState.WaitingForDutyPop);
+                        return;
+                    }
+                    if (GameHelpers.TryFireReadyAddonCallback("ContentsFinderConfirm", true, 8))
+                        SetState(ChocoboState.InDuty);
+                    else
+                        FailOrdinaryRace("The verified racing confirmation could not be dispatched.");
+                    return;
+                }
+                if (!HasOwnedNativeQueue())
                 {
                     NextContinuationUtc = DateTime.MaxValue;
                     Defer("The pending duty is not a verified racing queue.");
@@ -953,6 +952,13 @@ public class ChocoboRaceService : IDisposable
                 break;
 
             case ChocoboState.InDuty:
+                if (!targetCycleEnabledForBatch && !ordinaryRaceAdmitted)
+                {
+                    ordinaryRaceAdmitted = IsInConfirmedOrdinaryRace();
+                    if (!ordinaryRaceAdmitted && elapsed >= 45)
+                        FailOrdinaryRace("The expected racing course was not confirmed after Commence.");
+                    return;
+                }
                 if (Plugin.ClientState.TerritoryType == 417)
                     UpdateTutorialInput();
                 if (Plugin.ClientState.TerritoryType == 417 && !tutorialInspectionCaptured && elapsed >= 8 &&
@@ -974,7 +980,11 @@ public class ChocoboRaceService : IDisposable
                 }
                 else if (!condition[ConditionFlag.BoundByDuty] && elapsed > 10)
                 {
-                    // Duty ended without result screen
+                    if (!targetCycleEnabledForBatch)
+                    {
+                        FailOrdinaryRace("The racing duty ended without a verified result.");
+                        return;
+                    }
                     log.Information("[ChocoboRace] Duty ended");
                     SetState(ChocoboState.WaitingForPlayerAvailable);
                 }
@@ -1092,54 +1102,6 @@ public class ChocoboRaceService : IDisposable
                 }
                 break;
 
-            case ChocoboState.TestingGoldSaucerOpen:
-                if (elapsed < 0.5)
-                    return;
-
-                if (GameHelpers.IsAddonVisible("GoldSaucerInfo"))
-                {
-                    log.Information("[ChocoboRankTest] GoldSaucerInfo visible; reading node 21");
-                    SetState(ChocoboState.TestingGoldSaucerRank);
-                    return;
-                }
-
-                if (elapsed > 10)
-                {
-                    GoldSaucerRankTestStatus = "Failed: GoldSaucerInfo did not open.";
-                    log.Warning("[ChocoboRankTest] GoldSaucerInfo did not open within 10 seconds");
-                    Plugin.ChatGui.Print("[Vermaxion] Chocobo rank test failed: GoldSaucerInfo did not open.");
-                    SetState(ChocoboState.Failed);
-                }
-                break;
-
-            case ChocoboState.TestingGoldSaucerRank:
-                if (elapsed < 0.2)
-                    return;
-
-                if (!GameHelpers.TryGetAddonText("GoldSaucerInfo", 21u, out var rawText))
-                {
-                    GoldSaucerRankTestStatus = "Failed: GoldSaucerInfo node 21 unavailable.";
-                    log.Warning("[ChocoboRankTest] GoldSaucerInfo node 21 text was unavailable");
-                    Plugin.ChatGui.Print("[Vermaxion] Chocobo rank test failed: GoldSaucerInfo node 21 unavailable.");
-                    SetState(ChocoboState.Failed);
-                    return;
-                }
-
-                if (!TryParseRaceChocoboRank(rawText, out var rank))
-                {
-                    GoldSaucerRankTestStatus = $"Failed: could not parse node 21 text '{rawText}'.";
-                    log.Warning($"[ChocoboRankTest] Could not parse GoldSaucerInfo node 21 text '{rawText}'");
-                    Plugin.ChatGui.Print($"[Vermaxion] Chocobo rank test failed: node 21 text '{rawText}' was not a number.");
-                    SetState(ChocoboState.Failed);
-                    return;
-                }
-
-                var maxRank = rank >= MaxRaceChocoboRank;
-                GoldSaucerRankTestStatus = $"GoldSaucerInfo node 21 rank={rank}. Rank 50 skip={(maxRank ? "YES" : "NO")}.";
-                log.Information($"[ChocoboRankTest] GoldSaucerInfo node 21 text='{rawText}', parsed rank={rank}, rank50={maxRank}");
-                Plugin.ChatGui.Print($"[Vermaxion] Chocobo rank test: node 21 rank={rank}; rank 50 skip={(maxRank ? "YES" : "NO")}.");
-                SetState(ChocoboState.Complete);
-                break;
         }
     }
 
@@ -1370,6 +1332,188 @@ public class ChocoboRaceService : IDisposable
     }
 
     private static bool IsRacingTerritory() => Plugin.ClientState.TerritoryType is 389 or 390 or 391 or 417;
+
+    private unsafe bool OpenOrdinaryRaceDutyFinder()
+    {
+        var agent = AgentContentsFinder.Instance();
+        var finder = ContentsFinder.Instance();
+        if (agent == null || finder == null || HasActiveNativeQueue(finder->QueueInfo.QueueState) ||
+            IsQueued() || !GameHelpers.IsPlayerAvailable())
+            return false;
+
+        ordinarySelectionClearRequested = false;
+        ordinaryRowCheckRequested = false;
+        ordinaryQueueBeforeJoin = 0;
+        ordinaryOwnedQueue = 0;
+        ordinaryPoppedCourse = 0;
+        ordinaryRaceAdmitted = false;
+        agent->OpenRouletteDuty(RandomRaceRouletteId);
+        log.Information($"[ChocoboRace] Opening reward-bearing Random (roulette {RandomRaceRouletteId})");
+        return true;
+    }
+
+    private unsafe void UpdateOrdinaryRaceRegistration(double elapsed)
+    {
+        var finder = ContentsFinder.Instance();
+        var agent = AgentContentsFinder.Instance();
+        if (finder == null || agent == null)
+        {
+            FailOrdinaryRace("The native Duty Finder is unavailable.");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (joinAttempted)
+        {
+            if (TryReadOrdinaryQueue(out ordinaryOwnedQueue))
+            {
+                log.Information($"[ChocoboRace] Verified reward-bearing queue {ordinaryOwnedQueue}");
+                SetState(ChocoboState.WaitingForDutyPop);
+            }
+            else if (now - lastJoinRetry >= TimeSpan.FromSeconds(20))
+                FailOrdinaryRace("Join was dispatched but the native queue did not confirm the requested race.");
+            return;
+        }
+
+        if (HasActiveNativeQueue(finder->QueueInfo.QueueState) || IsQueued() || condition[ConditionFlag.BoundByDuty])
+        {
+            FailOrdinaryRace("An external duty or queue became active before Join.");
+            return;
+        }
+
+        if (elapsed >= 30)
+        {
+            FailOrdinaryRace($"Could not verify the single reward-bearing Random selection. " +
+                $"Duty Finder reported {agent->SelectedDuty.ContentType}:{agent->SelectedDuty.Id} with {agent->SelectedContent.Count} checked entries.");
+            return;
+        }
+
+        if (elapsed < 0.5 || now - lastJoinRetry < TimeSpan.FromMilliseconds(500) ||
+            !GameHelpers.IsAddonReady("ContentsFinder") || !GameHelpers.IsAddonVisible("ContentsFinder"))
+            return;
+
+        var checkedCount = agent->SelectedContent.Count;
+        if (checkedCount > 0 && (checkedCount != 1 || !IsRandomRaceRoulette(agent->SelectedContent[0])))
+        {
+            if (!ordinarySelectionClearRequested && GameHelpers.TryFireReadyAddonCallback("ContentsFinder", true, 12, 1))
+            {
+                ordinarySelectionClearRequested = true;
+                lastJoinRetry = now;
+            }
+            return;
+        }
+
+        if (IsRandomRaceRoulette(agent->SelectedDuty) && checkedCount == 1)
+        {
+            ordinaryQueueBeforeJoin = finder->QueueInfo.EnteredQueueTimestamp;
+            if (!GameHelpers.TryClickNativeButton("ContentsFinder", null, 74))
+            {
+                FailOrdinaryRace("The observed Duty Finder Join control is unavailable.");
+                return;
+            }
+            joinAttempted = true;
+            lastJoinRetry = now;
+            return;
+        }
+
+        var sheet = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentRoulette>();
+        if (!sheet.TryGetRow(RandomRaceRouletteId, out var roulette))
+        {
+            FailOrdinaryRace("The reward-bearing Random roulette row is unavailable.");
+            return;
+        }
+        var label = roulette.Category.ToString().Trim();
+        if (label.Length == 0)
+            return;
+
+        if (!IsRandomRaceRoulette(agent->SelectedDuty))
+        {
+            if (!dutySelected && GameHelpers.TrySelectNativeListEntry("ContentsFinder", label))
+            {
+                dutySelected = true;
+                lastJoinRetry = now;
+            }
+        }
+        else if (!ordinaryRowCheckRequested && GameHelpers.TryCheckNativeListRow("ContentsFinder", label, 5))
+        {
+            ordinaryRowCheckRequested = true;
+            lastJoinRetry = now;
+        }
+    }
+
+    private static bool HasActiveNativeQueue(ContentsFinderQueueState state)
+        => state is ContentsFinderQueueState.Pending or
+            ContentsFinderQueueState.Queued or
+            ContentsFinderQueueState.Ready or
+            ContentsFinderQueueState.Accepted;
+
+    internal static bool IsRandomRaceRoulette(ContentsId entry)
+        => entry.ContentType == ContentsType.Roulette && entry.Id == RandomRaceRouletteId;
+
+    // These are the thirteen rank brackets for the three regular courses.
+    // A course ID proves the venue. The owned roulette proves reward eligibility.
+    internal static bool IsRegularRacingCourse(uint cfc)
+        => cfc is >= FirstRacingCourseCfcId and <= LastRacingCourseCfcId;
+
+    private unsafe bool TryReadOrdinaryQueue(out int timestamp)
+    {
+        timestamp = 0;
+        var finder = ContentsFinder.Instance();
+        if (!joinAttempted || finder == null)
+            return false;
+        var queue = &finder->QueueInfo;
+        if (!HasActiveNativeQueue(queue->QueueState) || !ConfirmsOrdinaryRaceQueue(
+                ordinaryQueueBeforeJoin, queue->EnteredQueueTimestamp, queue->QueuedContentRouletteId, queue->QueuedEntries))
+            return false;
+        timestamp = queue->EnteredQueueTimestamp;
+        return true;
+    }
+
+    internal static bool ConfirmsOrdinaryRaceQueue(int previousTimestamp, int observedTimestamp, byte rouletteId, ReadOnlySpan<ContentsId> entries)
+    {
+        if (observedTimestamp <= 0 || observedTimestamp == previousTimestamp || rouletteId is not (0 or RandomRaceRouletteId))
+            return false;
+        var matching = false;
+        foreach (var entry in entries)
+        {
+            if (entry.Id == 0)
+                continue;
+            if (matching || !IsRandomRaceRoulette(entry))
+                return false;
+            matching = true;
+        }
+        return matching || rouletteId == RandomRaceRouletteId;
+    }
+
+    private unsafe bool TryReadOrdinaryRacePop(out uint course)
+    {
+        course = 0;
+        if (!GameHelpers.IsAddonVisible("ContentsFinderConfirm") || !GameHelpers.IsAddonReady("ContentsFinderConfirm") ||
+            !TryReadOrdinaryQueue(out var timestamp) || timestamp != ordinaryOwnedQueue)
+            return false;
+        var pop = ContentsFinder.Instance()->QueueInfo.PoppedQueueEntry;
+        if (IsRandomRaceRoulette(pop))
+            return true;
+        if (pop.ContentType != ContentsType.Regular || !IsRegularRacingCourse(pop.Id))
+            return false;
+        course = pop.Id;
+        return true;
+    }
+
+    private unsafe bool IsInConfirmedOrdinaryRace()
+    {
+        var game = GameMain.Instance();
+        if (!condition[ConditionFlag.BoundByDuty] || game == null)
+            return false;
+        var cfc = game->CurrentContentFinderConditionId;
+        return IsRegularRacingCourse(cfc) && (ordinaryPoppedCourse == 0 || ordinaryPoppedCourse == cfc);
+    }
+
+    private void FailOrdinaryRace(string reason)
+    {
+        log.Warning($"[ChocoboRace] {reason}");
+        SetState(ChocoboState.Failed);
+    }
 
     private static unsafe bool HasOnlySagoliiSelection()
     {
