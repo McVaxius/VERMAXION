@@ -2342,8 +2342,22 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
         }
     }
 
+    private bool TrySetDtrVisibility(string args)
+    {
+        var command = args.Trim();
+        var show = command.Equals("dtron", StringComparison.OrdinalIgnoreCase);
+        if (!show && !command.Equals("dtroff", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        Configuration.DtrBarEnabled = show;
+        Configuration.Save();
+        UpdateDtrBar();
+        return true;
+    }
+
     private void OnCommand(string command, string args)
     {
+        if (TrySetDtrVisibility(args)) return;
         if (TryAppearanceCommand(args)) return;
         MainWindow.Toggle();
     }
@@ -2438,6 +2452,7 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
 
     private void OnAliasCommand(string command, string args)
     {
+        if (TrySetDtrVisibility(args)) return;
         if (TryAppearanceCommand(args)) return;
         var arg = args.Trim().ToLowerInvariant();
         switch (arg)

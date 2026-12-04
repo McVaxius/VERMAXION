@@ -1,3 +1,7 @@
+## 2026-12-04 - DTR commands (3.0.0.28)
+
+- **Added DTR commands.** Use `/vmx dtron` or `/vmx dtroff` to show or hide this plugin's server info bar entry.
+
 2026-12-01 - 3.0.0.27 - Chocobo racing
 
 - Rank protection waits for the registered racing chocobo data, opening the Gold Saucer racing tab when needed. The rank test reads the same source.
