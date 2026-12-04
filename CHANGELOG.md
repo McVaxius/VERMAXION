@@ -1,4 +1,6 @@
-## 2026-12-04 - DTR commands (3.0.0.28)
+2026-12-04 - 3.0.0.28 - DTR commands
+
+## Server info bar
 
 - **Added DTR commands.** Use `/vmx dtron` or `/vmx dtroff` to show or hide this plugin's server info bar entry.
 
