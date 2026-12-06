@@ -22,16 +22,16 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
 {
     private const int GearsetCapacity = 100;
     private const int EquippedItemCount = 14;
-    private const ushort EquippedItemsContainer = 1000;
-    private static readonly ushort[] InventoryContainers = [3200, 3201, 3202, 3203];
-    private static readonly IReadOnlyDictionary<EquipmentSlot, ushort> ArmouryContainers =
-        new Dictionary<EquipmentSlot, ushort>
+    private static readonly InventoryType[] InventoryContainers =
+        [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
+    private static readonly IReadOnlyDictionary<EquipmentSlot, InventoryType> ArmouryContainers =
+        new Dictionary<EquipmentSlot, InventoryType>
         {
-            [EquipmentSlot.Head] = 2001,
-            [EquipmentSlot.Body] = 2002,
-            [EquipmentSlot.Hands] = 2003,
-            [EquipmentSlot.Legs] = 2004,
-            [EquipmentSlot.Feet] = 2005,
+            [EquipmentSlot.Head] = InventoryType.ArmoryHead,
+            [EquipmentSlot.Body] = InventoryType.ArmoryBody,
+            [EquipmentSlot.Hands] = InventoryType.ArmoryHands,
+            [EquipmentSlot.Legs] = InventoryType.ArmoryLegs,
+            [EquipmentSlot.Feet] = InventoryType.ArmoryFeets,
         };
 
     private readonly IDataManager dataManager;
@@ -159,7 +159,7 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
         var inventory = InventoryManager.Instance();
         var container = inventory == null
             ? null
-            : inventory->GetInventoryContainer((InventoryType)EquippedItemsContainer);
+            : inventory->GetInventoryContainer(InventoryType.EquippedItems);
         if (container == null)
             return items;
 
@@ -583,10 +583,11 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
             }
 
             var result = inventory->MoveItemSlot(
-                (InventoryType)sourceType,
+                sourceType,
                 sourceSlot,
-                (InventoryType)EquippedItemsContainer,
-                (ushort)item.Slot);
+                InventoryType.EquippedItems,
+                (ushort)item.Slot,
+                true);
             error = result == 0 ? string.Empty : $"Native MoveItemSlot returned {result}.";
             return result == 0;
         }
@@ -602,7 +603,7 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
         var inventory = InventoryManager.Instance();
         var equipped = inventory == null
             ? null
-            : inventory->GetInventoryContainer((InventoryType)EquippedItemsContainer);
+            : inventory->GetInventoryContainer(InventoryType.EquippedItems);
         var slot = (int)item.Slot;
         if (equipped == null || slot >= equipped->Size)
             return false;
@@ -801,14 +802,14 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
         InventoryManager* inventory,
         uint itemId,
         EquipmentSlot slot,
-        out ushort containerType,
+        out InventoryType containerType,
         out ushort inventorySlot)
     {
         var containers = new[] { ArmouryContainers[slot] }.Concat(InventoryContainers);
         foreach (var candidate in containers)
         {
-            var container = inventory->GetInventoryContainer((InventoryType)candidate);
-            if (container == null)
+            var container = inventory->GetInventoryContainer(candidate);
+            if (container == null || !container->IsLoaded)
                 continue;
 
             for (ushort index = 0; index < container->Size; index++)
@@ -823,7 +824,7 @@ internal sealed unsafe class NativeEquipmentAutomationRuntime : IEquipmentAutoma
             }
         }
 
-        containerType = 0;
+        containerType = InventoryType.Invalid;
         inventorySlot = 0;
         return false;
     }

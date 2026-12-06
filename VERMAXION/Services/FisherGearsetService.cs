@@ -67,9 +67,11 @@ public sealed class FisherGearsetRuntime : IFisherGearsetRuntime
 
 public sealed unsafe class FisherFallbackService
 {
-    private const ushort EquippedItemsContainer = 1000;
-    private const ushort ArmoryMainHandContainer = 2000;
-    private static readonly ushort[] InventoryContainers = [3200, 3201, 3202, 3203];
+    private static readonly InventoryType[] RodSourceContainers =
+    [
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.ArmoryMainHand,
+    ];
 
     private readonly IDataManager dataManager;
     private readonly IFramework framework;
@@ -149,10 +151,11 @@ public sealed unsafe class FisherFallbackService
                 var result = manager == null
                     ? -1
                     : manager->MoveItemSlot(
-                        (InventoryType)sourceType,
+                        sourceType,
                         sourceSlot,
-                        (InventoryType)EquippedItemsContainer,
-                        0);
+                        InventoryType.EquippedItems,
+                        0,
+                        true);
                 if (result != 0)
                 {
                     Fail($"Weathered Fishing Rod inventory move returned {result}.");
@@ -239,15 +242,15 @@ public sealed unsafe class FisherFallbackService
         return 0;
     }
 
-    private bool TryFindRod(out ushort sourceType, out ushort sourceSlot)
+    private bool TryFindRod(out InventoryType sourceType, out ushort sourceSlot)
     {
         var manager = InventoryManager.Instance();
         if (manager != null)
         {
-            foreach (var containerType in InventoryContainers)
+            foreach (var containerType in RodSourceContainers)
             {
-                var container = manager->GetInventoryContainer((InventoryType)containerType);
-                if (container == null)
+                var container = manager->GetInventoryContainer(containerType);
+                if (container == null || !container->IsLoaded)
                     continue;
                 for (var slot = 0; slot < container->Size; slot++)
                 {
@@ -260,24 +263,9 @@ public sealed unsafe class FisherFallbackService
                     }
                 }
             }
-
-            var armory = manager->GetInventoryContainer((InventoryType)ArmoryMainHandContainer);
-            if (armory != null)
-            {
-                for (var slot = 0; slot < armory->Size; slot++)
-                {
-                    var item = armory->GetInventorySlot(slot);
-                    if (item != null && item->ItemId == weatheredFishingRodItemId)
-                    {
-                        sourceType = ArmoryMainHandContainer;
-                        sourceSlot = (ushort)slot;
-                        return true;
-                    }
-                }
-            }
         }
 
-        sourceType = 0;
+        sourceType = InventoryType.Invalid;
         sourceSlot = 0;
         return false;
     }
@@ -289,7 +277,7 @@ public sealed unsafe class FisherFallbackService
         var manager = InventoryManager.Instance();
         var equipped = manager == null
             ? null
-            : manager->GetInventoryContainer((InventoryType)EquippedItemsContainer);
+            : manager->GetInventoryContainer(InventoryType.EquippedItems);
         var mainHand = equipped == null ? null : equipped->GetInventorySlot(0);
         return mainHand != null && mainHand->ItemId == weatheredFishingRodItemId;
     }
