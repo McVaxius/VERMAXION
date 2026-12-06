@@ -1,4 +1,4 @@
-## 2026-12-05 - 3.0.0.29 - Fishing and Seasonal Gear
+2026-12-05 - 3.0.0.29 - Fishing and Seasonal Gear
 
 - **Fixed Fishing Rod and Seasonal Gear equipment.** VERMAXION searches the correct inventory and Armoury Chest containers and requests an equip for the matching slot.
 
