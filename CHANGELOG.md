@@ -1,3 +1,7 @@
+2026-12-07 - 3.0.0.30 - Daily Chocobo Racing
+
+- **Fixed daily Chocobo Racing auto-commence.** VERMAXION confirms its own reward-bearing race and uses the native Commence button while YesAlready is paused.
+
 2026-12-05 - 3.0.0.29 - Fishing and Seasonal Gear
 
 - **Fixed Fishing Rod and Seasonal Gear equipment.** VERMAXION searches the correct inventory and Armoury Chest containers and requests an equip for the matching slot.

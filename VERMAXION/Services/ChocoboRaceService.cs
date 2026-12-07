@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.System.Input;
@@ -925,10 +926,10 @@ public class ChocoboRaceService : IDisposable
                         SetState(ChocoboState.WaitingForDutyPop);
                         return;
                     }
-                    if (GameHelpers.TryFireReadyAddonCallback("ContentsFinderConfirm", true, 8))
+                    if (TryCommenceOrdinaryRace())
                         SetState(ChocoboState.InDuty);
-                    else
-                        FailOrdinaryRace("The verified racing confirmation could not be dispatched.");
+                    else if (elapsed >= 10)
+                        FailOrdinaryRace("The verified racing confirmation had no enabled Commence button.");
                     return;
                 }
                 if (!HasOwnedNativeQueue())
@@ -1488,16 +1489,55 @@ public class ChocoboRaceService : IDisposable
     private unsafe bool TryReadOrdinaryRacePop(out uint course)
     {
         course = 0;
-        if (!GameHelpers.IsAddonVisible("ContentsFinderConfirm") || !GameHelpers.IsAddonReady("ContentsFinderConfirm") ||
-            !TryReadOrdinaryQueue(out var timestamp) || timestamp != ordinaryOwnedQueue)
+        var finder = ContentsFinder.Instance();
+        var addon = Plugin.GameGui.GetAddonByName("ContentsFinderConfirm");
+        if (finder == null || addon.IsNull || !addon.IsVisible || !addon.IsReady)
             return false;
-        var pop = ContentsFinder.Instance()->QueueInfo.PoppedQueueEntry;
-        if (IsRandomRaceRoulette(pop))
-            return true;
-        if (pop.ContentType != ContentsType.Regular || !IsRegularRacingCourse(pop.Id))
+
+        var queue = &finder->QueueInfo;
+        // The roulette selection was verified when Join completed. The ready
+        // notification can outlive those selection fields.
+        if (queue->QueueState != ContentsFinderQueueState.Ready || !MatchesOrdinaryRaceQueueStamp(
+            ordinaryOwnedQueue, queue->EnteredQueueTimestamp, queue->QueuedContentRouletteId))
             return false;
-        course = pop.Id;
+        var pop = queue->PoppedQueueEntry;
+        if (!MatchesOrdinaryRacePop(pop, pop.Id == 0 && HasOrdinaryRaceTitle((AddonContentsFinderConfirm*)addon.Address)))
+            return false;
+
+        if (pop.ContentType == ContentsType.Regular)
+            course = pop.Id;
         return true;
+    }
+
+    internal static bool MatchesOrdinaryRaceQueueStamp(int ownedTimestamp, int observedTimestamp, byte rouletteId)
+        => ownedTimestamp > 0 && ownedTimestamp == observedTimestamp && rouletteId is 0 or RandomRaceRouletteId;
+
+    internal static bool MatchesOrdinaryRacePop(ContentsId pop, bool matchingTitle)
+        => pop.Id == 0 ? matchingTitle : IsRandomRaceRoulette(pop) ||
+            pop.ContentType == ContentsType.Regular && IsRegularRacingCourse(pop.Id);
+
+    private static unsafe bool HasOrdinaryRaceTitle(AddonContentsFinderConfirm* addon)
+    {
+        if (addon->AtkTextNode230 == null)
+            return false;
+        var title = addon->AtkTextNode230->NodeText.ToString().Trim();
+        if (title.Length == 0)
+            return false;
+        var duties = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>();
+        for (var id = (uint)FirstRacingCourseCfcId; id <= LastRacingCourseCfcId; id++)
+            if (duties.TryGetRow(id, out var duty) && duty.Name.ExtractText().Trim() == title)
+                return true;
+        return false;
+    }
+
+    private static unsafe bool TryCommenceOrdinaryRace()
+    {
+        var handle = Plugin.GameGui.GetAddonByName("ContentsFinderConfirm");
+        if (handle.IsNull || !handle.IsVisible || !handle.IsReady)
+            return false;
+        var button = ((AddonContentsFinderConfirm*)handle.Address)->CommenceButton;
+        return button != null && button->OwnerNode != null && button->IsEnabled &&
+            GameHelpers.TryClickNativeButton("ContentsFinderConfirm", null, button->OwnerNode->NodeId);
     }
 
     private unsafe bool IsInConfirmedOrdinaryRace()

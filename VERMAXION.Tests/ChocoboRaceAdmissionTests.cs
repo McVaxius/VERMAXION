@@ -54,6 +54,29 @@ public sealed class ChocoboRaceAdmissionTests
 
     private static ContentsId Roulette(uint id) => new() { ContentType = ContentsType.Roulette, Id = id };
 
+    [Fact]
+    public void RacingPopRetainsQueueOwnershipAfterRouletteFieldsClear()
+    {
+        var matches = Resolve<Func<int, int, byte, bool>>("MatchesOrdinaryRaceQueueStamp");
+        Assert.True(matches(101, 101, 0));
+        Assert.True(matches(101, 101, RewardRace));
+        Assert.False(matches(0, 0, RewardRace));
+        Assert.False(matches(101, 102, RewardRace));
+        Assert.False(matches(101, 101, NoRewardsTranquilPaths));
+    }
+
+    [Fact]
+    public void ReadyPopCanUseTheRacingTitleOnlyWhenTheNativeIdIsMissing()
+    {
+        var matches = Resolve<Func<ContentsId, bool, bool>>("MatchesOrdinaryRacePop");
+        Assert.True(matches(default, true));
+        Assert.False(matches(default, false));
+        Assert.True(matches(Roulette(RewardRace), false));
+        Assert.False(matches(Roulette(NoRewardsTranquilPaths), true));
+        Assert.True(matches(new ContentsId { ContentType = ContentsType.Regular, Id = 497 }, false));
+        Assert.False(matches(new ContentsId { ContentType = ContentsType.Regular, Id = 576 }, true));
+    }
+
     private static T Resolve<T>(string method) where T : Delegate
         => typeof(Race).GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!.CreateDelegate<T>();
 }
