@@ -1,3 +1,7 @@
+2026-12-09 - 3.0.0.31 - Daily Chocobo Racing
+
+- **Fixed premature Chocobo Racing queue failure.** VERMAXION keeps waiting during the duty transition and gives a missing queue up to six minutes to resolve.
+
 2026-12-07 - 3.0.0.30 - Daily Chocobo Racing
 
 - **Fixed daily Chocobo Racing auto-commence.** VERMAXION confirms its own reward-bearing race and uses the native Commence button while YesAlready is paused.

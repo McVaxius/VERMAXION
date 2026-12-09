@@ -892,7 +892,7 @@ public class ChocoboRaceService : IDisposable
                 {
                     if (TryReadOrdinaryRacePop(out ordinaryPoppedCourse))
                         SetState(ChocoboState.ClickingCommence);
-                    else if (condition[ConditionFlag.BoundByDuty] || elapsed >= 120 &&
+                    else if (elapsed >= 360 &&
                         (!TryReadOrdinaryQueue(out var stamp) || stamp != ordinaryOwnedQueue))
                         FailOrdinaryRace("A matching pop for the owned Chocobo Racing queue was not confirmed.");
                     return;
