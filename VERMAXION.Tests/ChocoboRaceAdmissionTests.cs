@@ -10,6 +10,9 @@ using ContentsType = host::FFXIVClientStructs.FFXIV.Client.UI.Agent.ContentsType
 public sealed class ChocoboRaceAdmissionTests
 {
     private const byte RewardRace = 21;
+    private const byte RewardRaceConfirmation = 26;
+    private const byte NoRewardsRandom = 25;
+    private const byte NoRewardsRandomConfirmation = 27;
     private const byte NoRewardsTranquilPaths = 24;
     private delegate bool QueueConfirmation(int previousTimestamp, int timestamp, byte roulette, ReadOnlySpan<ContentsId> entries);
     private static readonly QueueConfirmation ConfirmsQueue = Resolve<QueueConfirmation>("ConfirmsOrdinaryRaceQueue");
@@ -40,6 +43,8 @@ public sealed class ChocoboRaceAdmissionTests
         Assert.False(ConfirmsQueue(100, 101, RewardRace, [Roulette(RewardRace), Roulette(NoRewardsTranquilPaths)]));
         Assert.False(ConfirmsQueue(100, 101, 0, []));
         Assert.False(ConfirmsQueue(100, 101, 0, [new ContentsId { ContentType = ContentsType.Regular, Id = RewardRace }]));
+        Assert.False(ConfirmsQueue(100, 101, RewardRaceConfirmation, [Roulette(RewardRaceConfirmation)]));
+        Assert.False(ConfirmsQueue(100, 101, 0, [Roulette(RewardRaceConfirmation)]));
     }
 
     [Theory]
@@ -75,6 +80,25 @@ public sealed class ChocoboRaceAdmissionTests
         Assert.False(matches(Roulette(NoRewardsTranquilPaths), true));
         Assert.True(matches(new ContentsId { ContentType = ContentsType.Regular, Id = 497 }, false));
         Assert.False(matches(new ContentsId { ContentType = ContentsType.Regular, Id = 576 }, true));
+    }
+
+    [Fact]
+    public void OwnedRewardQueueAcceptsItsInternalConfirmationRoulette()
+    {
+        var matchesStamp = Resolve<Func<int, int, byte, bool>>("MatchesOrdinaryRaceQueueStamp");
+        var matchesPop = Resolve<Func<ContentsId, bool, bool>>("MatchesOrdinaryRacePop");
+
+        Assert.True(ConfirmsQueue(100, 101, RewardRace, [Roulette(RewardRace)]));
+        Assert.True(matchesStamp(101, 101, RewardRaceConfirmation));
+        Assert.True(matchesPop(Roulette(RewardRaceConfirmation), false));
+        Assert.False(matchesStamp(101, 102, RewardRaceConfirmation));
+        Assert.False(matchesPop(new ContentsId { ContentType = ContentsType.Regular, Id = RewardRaceConfirmation }, true));
+
+        foreach (var noRewards in new[] { NoRewardsRandom, NoRewardsRandomConfirmation })
+        {
+            Assert.False(matchesStamp(101, 101, noRewards));
+            Assert.False(matchesPop(Roulette(noRewards), true));
+        }
     }
 
     private static T Resolve<T>(string method) where T : Delegate

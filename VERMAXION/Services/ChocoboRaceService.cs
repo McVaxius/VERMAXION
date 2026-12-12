@@ -35,6 +35,9 @@ public class ChocoboRaceService : IDisposable
     private const uint InitialRaceCfcId = 497;
     private const uint SagoliiRouletteId = 18;
     internal const byte RandomRaceRouletteId = 21;
+    // ContentRoulette 21 references 26 in UICategory. No-reward 25 references 27.
+    // Use the internal representation only after the reward roulette is verified.
+    private const byte RandomRaceConfirmationRouletteId = 26;
     private const int FirstRacingCourseCfcId = 497;
     private const int LastRacingCourseCfcId = 535;
     private const byte MaxRaceChocoboRank = 50;
@@ -1510,11 +1513,16 @@ public class ChocoboRaceService : IDisposable
     }
 
     internal static bool MatchesOrdinaryRaceQueueStamp(int ownedTimestamp, int observedTimestamp, byte rouletteId)
-        => ownedTimestamp > 0 && ownedTimestamp == observedTimestamp && rouletteId is 0 or RandomRaceRouletteId;
+        => ownedTimestamp > 0 && ownedTimestamp == observedTimestamp &&
+            (rouletteId == 0 || IsOrdinaryRaceConfirmationRoulette(rouletteId));
 
     internal static bool MatchesOrdinaryRacePop(ContentsId pop, bool matchingTitle)
-        => pop.Id == 0 ? matchingTitle : IsRandomRaceRoulette(pop) ||
+        => pop.Id == 0 ? matchingTitle :
+            pop.ContentType == ContentsType.Roulette && IsOrdinaryRaceConfirmationRoulette(pop.Id) ||
             pop.ContentType == ContentsType.Regular && IsRegularRacingCourse(pop.Id);
+
+    private static bool IsOrdinaryRaceConfirmationRoulette(uint id)
+        => id is RandomRaceRouletteId or RandomRaceConfirmationRouletteId;
 
     private static unsafe bool HasOrdinaryRaceTitle(AddonContentsFinderConfirm* addon)
     {

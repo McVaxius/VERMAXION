@@ -1,3 +1,7 @@
+2026-12-12 - 3.0.0.34 - Chocobo Racing confirmation
+
+- **Updated Chocobo Racing auto-commence.** After VERMAXION verifies a reward-bearing Random registration, it now recognizes its matching internal roulette ID in the duty confirmation.
+
 2026-12-12 - 3.0.0.33 - XA Slave task status
 
 - **Added a read-only task status IPC for XA Slave.** It reports the loaded VERMAXION version and the existing busy state, including relogs.
