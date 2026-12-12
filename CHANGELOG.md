@@ -1,3 +1,7 @@
+2026-12-12 - 3.0.0.33 - XA Slave task status
+
+- **Added a read-only task status IPC for XA Slave.** It reports the loaded VERMAXION version and the existing busy state, including relogs.
+
 2026-12-12 - 3.0.0.32 - Dalamud compatibility
 
 - **Updated Dalamud compatibility.** Rebuilt for Dalamud 15.0.4.3.

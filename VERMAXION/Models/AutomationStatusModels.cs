@@ -6,6 +6,7 @@ public static class AutomationStatusContract
 {
     public const int Version = 1;
     public const string Channel = "VERMAXION.GetAutomationStatusJson";
+    public const string TaskStatusChannel = "VERMAXION.GetTaskStatusJson";
 }
 
 public enum AutomationActivity

@@ -25,6 +25,7 @@ never followed by a VERMAXION Multi Mode restore. An explicit reservation reques
 terminal `Released` starts a fresh `Pending`/`Granting` attempt, including when DAD reuses the same operation token.
 Same-token renewals remain idempotent while a reservation is active, and a conflicting active token remains rejected.
 
+For XA Slave monitoring, call `VERMAXION.GetTaskStatusJson` as a no-argument `string` IPC. Example response: `{"version":"3.0.0.33","tasking":true}`. It projects the existing busy decision for before- and after-AutoRetainer work, account timers, manual tasks, fishing and its relog or cleanup, pending character postprocessing, and suppression recovery. `version` is the loaded plugin assembly version.
 
 ---
 
