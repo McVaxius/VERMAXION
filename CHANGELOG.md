@@ -1,3 +1,7 @@
+2026-12-12 - 3.0.0.32 - Dalamud compatibility
+
+- **Updated Dalamud compatibility.** Rebuilt for Dalamud 15.0.4.3.
+
 2026-12-09 - 3.0.0.31 - Daily Chocobo Racing
 
 - **Fixed premature Chocobo Racing queue failure.** VERMAXION keeps waiting during the duty transition and gives a missing queue up to six minutes to resolve.
