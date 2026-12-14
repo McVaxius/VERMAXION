@@ -1,3 +1,7 @@
+2026-12-14 - 3.0.0.35 - Localized Chocobo Racing
+
+- **Fixed Target Pedigree race selection and tutorial prompts on translated clients.** VERMAXION reads the Sagolii Road label and racing tutorial text from the game, including on global clients using a Traditional Chinese text patch.
+
 2026-12-12 - 3.0.0.34 - Chocobo Racing confirmation
 
 - **Updated Chocobo Racing auto-commence.** After VERMAXION verifies a reward-bearing Random registration, it now recognizes its matching internal roulette ID in the duty confirmation.

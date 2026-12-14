@@ -863,20 +863,22 @@ public class ChocoboRaceService : IDisposable
                         return;
                     }
                     if (DateTime.UtcNow - lastJoinRetry < TimeSpan.FromSeconds(1)) return;
+                    var sagoliiLabel = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentRoulette>()
+                        .GetRow(SagoliiRouletteId).Category.ExtractText().Trim();
                     if (nativeRacingCategorySelected && !dutySelected &&
-                        GameHelpers.TrySelectNativeListEntry("ContentsFinder", "Sagolii Road"))
+                        GameHelpers.TrySelectNativeListEntry("ContentsFinder", sagoliiLabel))
                     {
                         dutySelected = true;
                         lastJoinRetry = DateTime.UtcNow;
                         return;
                     }
                     if (dutySelected && !HasOnlySagoliiSelection() &&
-                        GameHelpers.TryCheckNativeListRow("ContentsFinder", "Sagolii Road", 5))
+                        GameHelpers.TryCheckNativeListRow("ContentsFinder", sagoliiLabel, 5))
                     {
                         lastJoinRetry = DateTime.UtcNow;
                         return;
                     }
-                    if (dutySelected && HasOnlySagoliiSelection() && GameHelpers.TryClickNativeButton("ContentsFinder", "Join", 74))
+                    if (dutySelected && HasOnlySagoliiSelection() && GameHelpers.TryClickNativeButton("ContentsFinder", null, 74))
                     {
                         joinAttempted = true;
                         lastJoinRetry = DateTime.UtcNow;
@@ -1172,27 +1174,36 @@ public class ChocoboRaceService : IDisposable
         }
         if (now < tutorialPromptCheckUtc) return;
         tutorialPromptCheckUtc = now.AddSeconds(1);
+        var addonLabels = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Addon>();
         if (GameHelpers.IsAddonVisible("SelectString") &&
-            GameHelpers.TryGetAddonText("SelectString", 2, out var prompt) && prompt == "Leave the training course?")
+            GameHelpers.TryGetAddonText("SelectString", 2, out var prompt) && prompt == addonLabels.GetRow(9111).Text.ExtractText())
         {
             ReleaseTutorialKey();
             tutorialPromptIndex = -1;
-            GameHelpers.TrySelectNativeListEntry("SelectString", "No.");
+            GameHelpers.TrySelectNativeListEntry("SelectString", addonLabels.GetRow(4).Text.ExtractText());
             return;
         }
         var chat = FFXIVClientStructs.FFXIV.Client.UI.Misc.RaptureLogModule.Instance();
         if (chat == null) return;
+        var instructions = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.NpcYell>();
+        var acceleratePrompt = instructions.GetRow(2384).Text.ExtractText().ReplaceLineEndings(" ");
+        var slowDownPrompt = instructions.GetRow(2411).Text.ExtractText().ReplaceLineEndings(" ");
+        var steerPrompt = instructions.GetRow(2412).Text.ExtractText().ReplaceLineEndings(" ");
+        var jumpPanelPrompt = instructions.GetRow(2414).Text.ExtractText().ReplaceLineEndings(" ");
+        var jumpCofferPrompt = instructions.GetRow(2415).Text.ExtractText().ReplaceLineEndings(" ");
         var newest = checked((int)chat->GetCurrentLogIndex());
         for (var index = newest; index >= Math.Max(0, newest - 100) && index > tutorialPromptIndex; --index)
         {
             if (!chat->GetLogMessageDetail(index, out _, out var bytes, out var kind, out _, out _, out _) ||
                 kind != (ushort)Dalamud.Game.Text.XivChatType.SystemMessage) continue;
-            var message = Dalamud.Game.Text.SeStringHandling.SeString.Parse(bytes).TextValue;
-            InputId? inputId = message.Contains("Move Back", StringComparison.Ordinal) ? InputId.MOVE_BACK :
-                message.Contains("Move Forward", StringComparison.Ordinal) ? InputId.MOVE_FORE :
-                message.Contains("Move Left", StringComparison.Ordinal) ? InputId.MOVE_LEFT :
+            var message = Dalamud.Game.Text.SeStringHandling.SeString.Parse(bytes).TextValue.Trim().ReplaceLineEndings(" ");
+            if (message.Length == 0) continue;
+            var steerBothWays = message == steerPrompt;
+            InputId? inputId = message == slowDownPrompt || message.Contains("Move Back", StringComparison.Ordinal) ? InputId.MOVE_BACK :
+                message == acceleratePrompt || message.Contains("Move Forward", StringComparison.Ordinal) ? InputId.MOVE_FORE :
+                steerBothWays || message.Contains("Move Left", StringComparison.Ordinal) ? InputId.MOVE_LEFT :
                 message.Contains("Move Right", StringComparison.Ordinal) ? InputId.MOVE_RIGHT :
-                message.Contains("Jump key", StringComparison.Ordinal) ? InputId.JUMP : null;
+                message == jumpPanelPrompt || message == jumpCofferPrompt || message.Contains("Jump key", StringComparison.Ordinal) ? InputId.JUMP : null;
             if (inputId == null) continue;
             var key = ReadTutorialKey(inputId.Value);
             if (key == null)
@@ -1205,7 +1216,7 @@ public class ChocoboRaceService : IDisposable
             ReleaseTutorialKey();
             GameHelpers.KeyUp(VirtualKey.W);
             tutorialHeldKey = key;
-            tutorialNextKey = inputId == InputId.MOVE_LEFT && message.Contains("Move Right", StringComparison.Ordinal)
+            tutorialNextKey = inputId == InputId.MOVE_LEFT && (steerBothWays || message.Contains("Move Right", StringComparison.Ordinal))
                 ? ReadTutorialKey(InputId.MOVE_RIGHT) : null;
             tutorialKeyReleaseUtc = now.AddSeconds(inputId == InputId.MOVE_FORE ? 25 : 2);
             log.Information($"[ChocoboRace] Tutorial instruction {index}: {message}; binding={inputId}; input={key}");
