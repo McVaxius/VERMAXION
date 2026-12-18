@@ -1,3 +1,8 @@
+2026-12-18 - 3.0.0.36 - Chocobo Racing commencement and logout
+
+- **Fixed daily Chocobo Racing auto-commence.** VERMAXION uses the Duty Finder’s Commence callback for its verified reward-bearing race, including when the confirmation appears before the native queue state updates.
+- **Fixed Chocobo Racing repeatedly starting after logout.** The interrupted run ends, releases its YesAlready pause and leaves daily racing uncredited.
+
 2026-12-14 - 3.0.0.35 - Localized Chocobo Racing
 
 - **Fixed Target Pedigree race selection and tutorial prompts on translated clients.** VERMAXION reads the Sagolii Road label and racing tutorial text from the game, including on global clients using a Traditional Chinese text patch.

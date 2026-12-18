@@ -1211,6 +1211,20 @@ public class VermaxionEngine
 
         try
         {
+            if (state == EngineState.RunningChocoboRacing && !clientState.IsLoggedIn)
+            {
+                chocoboRaceService.Reset();
+                yesAlreadyIPC.Unpause();
+                autoRetainerIPC.ReleaseSuppressionIfOwned(force: true);
+                if (arService.IsProcessing || arService.IsRequested)
+                    arService.FinishPostProcess(force: true, mode: ARPostProcessFinishMode.ReleaseOnly);
+                ResetHandoffTracking();
+                pendingRunOutcome = RunOutcome.Cancelled;
+                pendingRunSummary = "Chocobo Racing interrupted by logout";
+                CompleteRun();
+                return;
+            }
+
             if (retainerlessTimerRun && pendingRunOutcome != RunOutcome.Cancelled &&
                 (!clientState.IsLoggedIn || Plugin.PlayerState.ContentId != retainerlessTimerCharacterId ||
                  configManager.CurrentAccountId != retainerlessTimerAccountId ||

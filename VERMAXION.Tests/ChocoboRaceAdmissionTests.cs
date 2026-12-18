@@ -6,6 +6,7 @@ using Xunit;
 using Race = live::VERMAXION.Services.ChocoboRaceService;
 using ContentsId = host::FFXIVClientStructs.FFXIV.Client.UI.Agent.ContentsId;
 using ContentsType = host::FFXIVClientStructs.FFXIV.Client.UI.Agent.ContentsType;
+using QueueState = host::FFXIVClientStructs.FFXIV.Client.Enums.ContentsFinderQueueState;
 
 public sealed class ChocoboRaceAdmissionTests
 {
@@ -99,6 +100,18 @@ public sealed class ChocoboRaceAdmissionTests
             Assert.False(matchesStamp(101, 101, noRewards));
             Assert.False(matchesPop(Roulette(noRewards), true));
         }
+    }
+
+    [Fact]
+    public void KnownRaceCanCommenceBeforeQueueStateCatchesUp()
+    {
+        var ready = Resolve<Func<QueueState, ContentsId, bool, bool>>("IsOrdinaryRaceConfirmationReady");
+        Assert.True(ready(QueueState.Queued, Roulette(RewardRaceConfirmation), false));
+        Assert.True(ready(QueueState.Ready, default, true));
+        Assert.False(ready(QueueState.Queued, default, true));
+        Assert.False(ready(QueueState.Queued, Roulette(NoRewardsRandomConfirmation), true));
+        Assert.False(ready(QueueState.Pending, Roulette(RewardRaceConfirmation), true));
+        Assert.False(ready(QueueState.Accepted, Roulette(RewardRaceConfirmation), true));
     }
 
     private static T Resolve<T>(string method) where T : Delegate

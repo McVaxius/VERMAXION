@@ -160,8 +160,12 @@ public class ChocoboRaceService : IDisposable
 
     public bool Start(bool resume = false, bool startNewBatch = false, bool collectAndPause = false)
     {
-        if (IsActive) return false;
-        racingCharacterId = Plugin.PlayerState.ContentId;
+        if (IsActive || !Plugin.ClientState.IsLoggedIn || condition[ConditionFlag.LoggingOut])
+            return false;
+        var characterId = Plugin.PlayerState.ContentId;
+        if (characterId == 0)
+            return false;
+        racingCharacterId = characterId;
         resumeTargetCycle = resume;
         startNewProductionBatch = startNewBatch;
         collectAndPauseForBatch = collectAndPause;
@@ -203,10 +207,9 @@ public class ChocoboRaceService : IDisposable
         targetCycleEnabledForBatch = true;
         if (activeConfig.ChocoboProgressionPaused && !collectAndPauseForBatch)
             return Defer("Chocobo progression is paused; use Resume.");
-        var contentId = Plugin.PlayerState.ContentId;
-        if (progressionContentId != contentId)
+        if (progressionContentId != characterId)
             targetCycleLeaseUntilUtc = default;
-        progressionContentId = contentId;
+        progressionContentId = characterId;
         progressionAccount = configManager.CurrentAccountId;
         progressionCharacter = configManager.CurrentCharacterKey;
         queueCancellationRequested = false;
@@ -311,7 +314,7 @@ public class ChocoboRaceService : IDisposable
         ReleaseTutorialKey();
         StopOwnedUnlockQuest();
         TrackAllowance(forceSave: true);
-        if (targetCycleEnabledForBatch && !IsRacingTerritory()) CancelOwnedQueue();
+        if (targetCycleEnabledForBatch && Plugin.ClientState.IsLoggedIn && !IsRacingTerritory()) CancelOwnedQueue();
         GameHelpers.KeyUp(VirtualKey.W);
         SetState(ChocoboState.Idle);
         isActive = false;
@@ -923,7 +926,6 @@ public class ChocoboRaceService : IDisposable
                 break;
 
             case ChocoboState.ClickingCommence:
-                if (elapsed < 1) return;
                 if (!targetCycleEnabledForBatch)
                 {
                     if (!TryReadOrdinaryRacePop(out ordinaryPoppedCourse))
@@ -931,12 +933,16 @@ public class ChocoboRaceService : IDisposable
                         SetState(ChocoboState.WaitingForDutyPop);
                         return;
                     }
-                    if (TryCommenceOrdinaryRace())
+                    if (GameHelpers.TryCommenceDuty())
+                    {
+                        log.Information("[ChocoboRace] Sent Commence for the verified reward-bearing race; waiting for entry.");
                         SetState(ChocoboState.InDuty);
+                    }
                     else if (elapsed >= 10)
-                        FailOrdinaryRace("The verified racing confirmation had no enabled Commence button.");
+                        FailOrdinaryRace("Could not send Commence for the verified racing confirmation.");
                     return;
                 }
+                if (elapsed < 1) return;
                 if (!HasOwnedNativeQueue())
                 {
                     NextContinuationUtc = DateTime.MaxValue;
@@ -1509,13 +1515,13 @@ public class ChocoboRaceService : IDisposable
             return false;
 
         var queue = &finder->QueueInfo;
-        // The roulette selection was verified when Join completed. The ready
-        // notification can outlive those selection fields.
-        if (queue->QueueState != ContentsFinderQueueState.Ready || !MatchesOrdinaryRaceQueueStamp(
+        if (!MatchesOrdinaryRaceQueueStamp(
             ordinaryOwnedQueue, queue->EnteredQueueTimestamp, queue->QueuedContentRouletteId))
             return false;
         var pop = queue->PoppedQueueEntry;
-        if (!MatchesOrdinaryRacePop(pop, pop.Id == 0 && HasOrdinaryRaceTitle((AddonContentsFinderConfirm*)addon.Address)))
+        var matchingTitle = queue->QueueState == ContentsFinderQueueState.Ready && pop.Id == 0
+            && HasOrdinaryRaceTitle((AddonContentsFinderConfirm*)addon.Address);
+        if (!IsOrdinaryRaceConfirmationReady(queue->QueueState, pop, matchingTitle))
             return false;
 
         if (pop.ContentType == ContentsType.Regular)
@@ -1526,6 +1532,12 @@ public class ChocoboRaceService : IDisposable
     internal static bool MatchesOrdinaryRaceQueueStamp(int ownedTimestamp, int observedTimestamp, byte rouletteId)
         => ownedTimestamp > 0 && ownedTimestamp == observedTimestamp &&
             (rouletteId == 0 || IsOrdinaryRaceConfirmationRoulette(rouletteId));
+
+    // A populated native pop and the ready addon can arrive before the queue state changes.
+    // Only the Ready state can use the title when the native pop ID is missing.
+    internal static bool IsOrdinaryRaceConfirmationReady(ContentsFinderQueueState state, ContentsId pop, bool matchingTitle)
+        => (state is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Ready)
+            && MatchesOrdinaryRacePop(pop, state == ContentsFinderQueueState.Ready && matchingTitle);
 
     internal static bool MatchesOrdinaryRacePop(ContentsId pop, bool matchingTitle)
         => pop.Id == 0 ? matchingTitle :
@@ -1547,16 +1559,6 @@ public class ChocoboRaceService : IDisposable
             if (duties.TryGetRow(id, out var duty) && duty.Name.ExtractText().Trim() == title)
                 return true;
         return false;
-    }
-
-    private static unsafe bool TryCommenceOrdinaryRace()
-    {
-        var handle = Plugin.GameGui.GetAddonByName("ContentsFinderConfirm");
-        if (handle.IsNull || !handle.IsVisible || !handle.IsReady)
-            return false;
-        var button = ((AddonContentsFinderConfirm*)handle.Address)->CommenceButton;
-        return button != null && button->OwnerNode != null && button->IsEnabled &&
-            GameHelpers.TryClickNativeButton("ContentsFinderConfirm", null, button->OwnerNode->NodeId);
     }
 
     private unsafe bool IsInConfirmedOrdinaryRace()
