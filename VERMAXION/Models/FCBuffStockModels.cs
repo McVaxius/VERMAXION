@@ -19,10 +19,13 @@ public enum FcActionInventoryReadStatus
 public readonly record struct FcActionInventoryReadResult(
     FcActionInventoryReadStatus Status,
     int Count,
-    string Failure)
+    string Failure,
+    int OccupiedSlots = 0)
 {
-    public static FcActionInventoryReadResult Succeeded(int count) =>
-        new(FcActionInventoryReadStatus.Success, Math.Max(0, count), string.Empty);
+    public int FreeSlots(int capacity) => Math.Max(0, capacity - OccupiedSlots);
+
+    public static FcActionInventoryReadResult Succeeded(int count, int occupiedSlots) =>
+        new(FcActionInventoryReadStatus.Success, Math.Max(0, count), string.Empty, occupiedSlots);
 
     public static FcActionInventoryReadResult Failed(string failure) =>
         new(FcActionInventoryReadStatus.Failed, 0, failure);

@@ -48,6 +48,14 @@ public sealed class SixItemConfigurationTests
         Assert.Equal(expectedCapacity, FcBuffStockPolicy.InactiveActionCapacityForRank(rank));
     }
 
+    [Theory]
+    [InlineData(0, 4, 15, 11)]
+    [InlineData(2, 5, 12, 7)]
+    [InlineData(0, 10, 10, 0)]
+    [InlineData(5, 6, 5, 0)]
+    public void FcBuffFreeSlotsIncludeOtherActions(int sweeteners, int occupied, int capacity, int free)
+        => Assert.Equal(free, FcActionInventoryReadResult.Succeeded(sweeteners, occupied).FreeSlots(capacity));
+
     [Fact]
     public void FcBuffInactiveActionCapacityRejectsUnknownRanks()
     {
@@ -356,7 +364,7 @@ public sealed class SixItemConfigurationTests
         Assert.True(FcBuffStockPolicy.ApplyReconciliation(
             ledger,
             fcId,
-            FcActionInventoryReadResult.Succeeded(0),
+            FcActionInventoryReadResult.Succeeded(0, 0),
             verified));
         var json = JsonSerializer.Serialize(ledger);
         var reloaded = JsonSerializer.Deserialize<Dictionary<ulong, FcActionStockEntry>>(json)!;

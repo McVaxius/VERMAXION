@@ -393,6 +393,12 @@ public class FCBuffService : IDisposable
                         inactiveActionCapacity,
                         sealSweetenerCount,
                         willActivate);
+                    var freeSlots = inventoryRead.FreeSlots(inactiveActionCapacity);
+                    if (buyMax > freeSlots)
+                    {
+                        log.Information($"[FCBuff] Limiting {buyMax} requested actions to {freeSlots} free FC action slots.");
+                        buyMax = freeSlots;
+                    }
                     if (buyMax > 0)
                     {
                         log.Information(
@@ -401,10 +407,15 @@ public class FCBuffService : IDisposable
                                 : "[FCBuff] No Seal Sweetener II found, proceeding with refill");
                         SetState(FCBuffState.CheckingIfRefillNeeded);
                     }
-                    else if (willActivate)
+                    else if (willActivate && sealSweetenerCount > 0)
                     {
                         log.Information($"[FCBuff] Found {sealSweetenerCount} Seal Sweetener II; activating one.");
                         SetState(FCBuffState.ActivatingBuff);
+                    }
+                    else if (freeSlots == 0)
+                    {
+                        log.Information("[FCBuff] FC action stock is full. No purchase needed.");
+                        SetState(FCBuffState.Complete);
                     }
                     else if (maintainStockTarget && alreadyActive)
                     {
@@ -934,7 +945,7 @@ public class FCBuffService : IDisposable
             log.Information($"[FCBuff] Seal Sweetener II count: {sealSweetenerCount}");
             commandManager.ProcessCommand($"/echo Seal Sweetener II count: {sealSweetenerCount}");
 
-            return FcActionInventoryReadResult.Succeeded(sealSweetenerCount);
+            return FcActionInventoryReadResult.Succeeded(sealSweetenerCount, itemCount);
         }
         catch (Exception ex)
         {

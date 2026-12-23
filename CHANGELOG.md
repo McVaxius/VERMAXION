@@ -1,3 +1,7 @@
+2026-12-22 - 3.0.0.37 - Free Company buff refill
+
+- **Fixed Seal Sweetener II refills when other actions occupy stock slots.** VERMAXION now buys only what fits in the remaining slots and skips purchases when stock is full.
+
 2026-12-18 - 3.0.0.36 - Chocobo Racing commencement and logout
 
 - **Fixed daily Chocobo Racing auto-commence.** VERMAXION uses the Duty Finder’s Commence callback for its verified reward-bearing race, including when the confirmation appears before the native queue state updates.
