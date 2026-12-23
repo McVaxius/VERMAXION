@@ -83,6 +83,7 @@ public class Configuration : IPluginConfiguration
     public string DtrIconEnabled { get; set; } = "\uE03C";
     public string DtrIconDisabled { get; set; } = "\uE03D";
     public bool KrangleEnabled { get; set; } = false;
+    public bool AutoFillAndHandInRequests { get; set; } = true;
     public bool AutoRestoreRetainerCheckingAfterWork { get; set; } = true;
     public bool EnableCharacterSelectStallRecovery { get; set; } = true;
     private int minimumTeleportGil = 10000;

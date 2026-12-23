@@ -1,3 +1,7 @@
+Unreleased - Item request handling
+
+- Added a global setting to automatically fill and hand in item requests during VERMAXION runs. It is on by default.
+
 2026-12-22 - 3.0.0.37 - Free Company buff refill
 
 - **Fixed Seal Sweetener II refills when other actions occupy stock slots.** VERMAXION now buys only what fits in the remaining slots and skips purchases when stock is full.

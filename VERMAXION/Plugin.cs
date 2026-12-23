@@ -163,6 +163,7 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
     public IFisherGearsetRuntime FisherGearsetRuntime { get; init; }
     public FisherGearsetTestService FisherGearsetTestService { get; init; }
     public VermaxionEngine Engine { get; init; }
+    private readonly ItemRequestHandin itemRequestHandin;
     public VermaxionIncidentWriter IncidentWriter { get; init; }
     public AutomationStatusIpcProvider AutomationStatusIpcProvider { get; init; }
     public DadHandoffIpcProvider DadHandoffIpcProvider { get; private set; } = null!;
@@ -423,6 +424,8 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
             MinionRouletteService, EquipmentAutomationRuntime,
             RetainerListingRefillService, RetainerEquippingService, WorkshopBellService, ARPostProcessService, YesAlreadyIPC,
             ClientState, MomIPCClient, DadIPCClient, LootGoblinMapGatherService, AutoRetainerIPC, VNavmeshIPC, LifestreamIPC, IncidentWriter, this);
+        itemRequestHandin = new ItemRequestHandin(() =>
+            Configuration.AutoFillAndHandInRequests && ClientState.IsLoggedIn && Engine.CanHandleItemRequests);
         Engine.StartBlocker = () => DadHandoffBlocksNewWork
             ? "A granted or pending DAD handoff reservation blocks new VERMAXION work."
             : CofferOpening?.IsActive == true ? "Stop coffer opening before starting another task."
@@ -464,6 +467,7 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
         WindowSystem.AddWindow(BeastmasterWindow);
         WindowSystem.AddWindow(BeastmasterMiniWindow);
         WindowSystem.AddWindow(RegistrableConfigWindow);
+        WindowSystem.AddWindow(new ItemRequestHandinWindow(itemRequestHandin));
         if (setupWizardDecision.ShouldAutoOpen && !Configuration.SetupWizardCompleted)
         {
             ConfigWindow.IsOpen = true;
@@ -994,6 +998,7 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
         AutomationStatusIpcProvider.Dispose();
         ChatGui.ChatMessage -= OnChatMessage;
         Framework.Update -= OnFrameworkUpdate;
+        itemRequestHandin.Stop();
         FishCollection.Dispose();
         CustomDeliveriesService.Dispose();
         ChocoboStablesService.Cancel();
@@ -3703,7 +3708,10 @@ public sealed partial class Plugin : IDalamudPlugin, IFishingStartupRuntime, ISc
             ProcessPendingBeforeArLogin();
 
         // Update engine (runs the state machine)
+        itemRequestHandin.Update();
         Engine.Update();
+        if (!Engine.CanHandleItemRequests)
+            itemRequestHandin.Stop();
         FisherGearsetTestService.Update();
         UpdateBeforeArGateAfterEngine();
         ProcessBeforeArReleasePending();

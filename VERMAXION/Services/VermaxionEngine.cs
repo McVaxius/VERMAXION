@@ -323,6 +323,7 @@ public class VermaxionEngine
 
     public EngineState State => state;
     public bool IsRunning => state != EngineState.Idle;
+    internal bool CanHandleItemRequests => IsRunning && pendingRunOutcome is not (RunOutcome.Cancelled or RunOutcome.Failed);
     public string StatusText { get; private set; } = "Idle";
     public string NagYourMomStatusText { get; private set; } = "Idle";
     public string NagYourDadStatusText { get; private set; } = "Idle";

@@ -535,6 +535,14 @@ public class ConfigWindow : Window, IDisposable
             if (UIConstants.CollapsingHeading("Automation & Recovery"))
             {
 
+            var autoFillAndHandInRequests = config.AutoFillAndHandInRequests;
+            if (UIConstants.Checkbox("Auto-fill and hand in requests", ref autoFillAndHandInRequests))
+            {
+                config.AutoFillAndHandInRequests = autoFillAndHandInRequests;
+                config.Save();
+            }
+            DrawHelpMarker("Fill and submit item requests during Vermaxion runs.");
+
             var minimumTeleportGil = config.MinimumTeleportGil;
             UIConstants.SetNextItemWidth(GetCompactNumericInputWidth() * 1.5f);
             if (UIConstants.InputInt("Minimum gil for teleport tasks", ref minimumTeleportGil, 1000, 10000))
