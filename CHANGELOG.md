@@ -1,6 +1,6 @@
-Unreleased - Item request handling
+2026-12-24 - 3.0.0.38 - Item request handling
 
-- Added a global setting to automatically fill and hand in item requests during VERMAXION runs. It is on by default.
+- **Added automatic item request hand-ins.** During VERMAXION runs, the plugin fills eligible Request slots and submits completed hand-ins. **Auto-fill and hand in requests** is on by default.
 
 2026-12-22 - 3.0.0.37 - Free Company buff refill
 
