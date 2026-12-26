@@ -1,6 +1,6 @@
 Unreleased
 
-- Accept the God Mod Companion Backend for Crewcible and Allied Society combat.
+- Accept the combat backend bundled in God Mod Companion for Crewcible and Allied Society combat.
 
 2026-12-25 - 3.0.0.39 - Dependency update
 
