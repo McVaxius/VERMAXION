@@ -1,3 +1,7 @@
+2026-12-25 - 3.0.0.39 - Dependency update
+
+- **Updated ECommons to 3.2.1.15.** The bundled dependency uses the current ClientStructs placeholder signature.
+
 2026-12-24 - 3.0.0.38 - Item request handling
 
 - **Added automatic item request hand-ins.** During VERMAXION runs, the plugin fills eligible Request slots and submits completed hand-ins. **Auto-fill and hand in requests** is on by default.

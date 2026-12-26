@@ -7,9 +7,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>3.0.0.38</Version>
-    <FileVersion>3.0.0.38</FileVersion>
-    <AssemblyVersion>3.0.0.38</AssemblyVersion>
+    <Version>3.0.0.39</Version>
+    <FileVersion>3.0.0.39</FileVersion>
+    <AssemblyVersion>3.0.0.39</AssemblyVersion>
     <PackageProjectUrl>https://github.com/McVaxius/VERMAXION</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
@@ -23,7 +23,7 @@
     <ProjectReference Include="..\..\aethertekUI\src\AethertekUI\AethertekUI.csproj" />
     <ProjectReference Include="..\..\aethertekUI\src\AethertekUI.Dalamud\AethertekUI.Dalamud.csproj" />
     <EmbeddedResource Update="Localization\Strings_*.resx" WithCulture="false" />
-    <PackageReference Include="ECommons" Version="3.2.0.17" />
+    <PackageReference Include="ECommons" Version="3.2.1.15" />
     <PackageReference Include="PInvoke.User32" Version="0.7.0" />
     <Reference Include="TerraFX.Interop.Windows">
       <HintPath>$(DalamudLibPath)/TerraFX.Interop.Windows.dll</HintPath>
