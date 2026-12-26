@@ -17,6 +17,7 @@ internal sealed class CombatProviderDependency(IDalamudPluginInterface pluginInt
 
         var godModLoaded = false;
         var rebornLoaded = false;
+        var pinnedLoaded = false;
         var bossModLoaded = false;
         var companionLoaded = false;
         foreach (var plugin in pluginInterface.InstalledPlugins)
@@ -26,18 +27,19 @@ internal sealed class CombatProviderDependency(IDalamudPluginInterface pluginInt
             {
                 case "GodMod": godModLoaded = true; break;
                 case "BossModReborn": rebornLoaded = true; break;
+                case "GmcBossMod": pinnedLoaded = true; break;
                 case "BossMod": bossModLoaded = true; break;
                 case "BMRVariantLoader": companionLoaded = true; break;
             }
         }
 
-        if (godModLoaded && (rebornLoaded || bossModLoaded) || rebornLoaded && bossModLoaded)
+        if ((godModLoaded ? 1 : 0) + (rebornLoaded ? 1 : 0) + (pinnedLoaded ? 1 : 0) + (bossModLoaded ? 1 : 0) > 1)
             return "Multiple BossMod hosts are loaded. Enable only GodMod or only BossModReborn.";
         if (!companionLoaded)
             return "Enable God Mod Companion for Allied Society and Crewcible.";
         if (godModLoaded)
             return Read(godMod).HasValue ? null : "GodMod is loaded but its preset IPC is unavailable. Update or reload GodMod.";
-        if (rebornLoaded)
+        if (rebornLoaded || pinnedLoaded)
             return Read(companion) == true ? null : "God Mod Companion is not ready on BossModReborn. Check that both plugins are compatible and enabled.";
 
         return "Enable GodMod or BossModReborn alongside God Mod Companion.";

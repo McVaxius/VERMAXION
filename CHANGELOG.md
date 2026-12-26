@@ -1,3 +1,7 @@
+Unreleased
+
+- Accept the God Mod Companion Backend for Crewcible and Allied Society combat.
+
 2026-12-25 - 3.0.0.39 - Dependency update
 
 - **Updated ECommons to 3.2.1.15.** The bundled dependency uses the current ClientStructs placeholder signature.
