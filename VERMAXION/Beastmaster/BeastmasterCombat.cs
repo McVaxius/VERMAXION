@@ -262,7 +262,7 @@ internal sealed class BeastmasterCombat : IBeastmasterCombat
     {
         var controller = Plugin.PluginInterface.InstalledPlugins.FirstOrDefault(candidate => candidate.InternalName == "BMRVariantLoader");
         if (controller == null)
-            throw new InvalidOperationException("Beastmaster requires BMRVariantLoader, which is not installed. Install BMRVariantLoader alongside GodMod or BossModReborn.");
+            throw new InvalidOperationException("Install God Mod Companion for Beastmaster combat.");
         if (!controller.IsLoaded)
             throw new InvalidOperationException("BMRVariantLoader is installed but not loaded. Enable it and resolve any plugin loading errors before starting Beastmaster.");
     }

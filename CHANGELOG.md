@@ -1,6 +1,6 @@
-Unreleased
+2026-12-26 - 3.1.0.0 - Beastmaster combat setup
 
-- Accept the combat backend bundled in God Mod Companion for Crewcible and Allied Society combat.
+- **Updated combat setup.** Beastmaster points to God Mod Companion for its bundled combat backend.
 
 2026-12-25 - 3.0.0.39 - Dependency update
 
