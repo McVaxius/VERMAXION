@@ -214,35 +214,74 @@ internal sealed partial class BeastmasterWindow : Window
     internal void DrawMiniContents(BeastmasterSplashRotation rotation)
     {
         if (ViewedConfig == null && plugin.IsCharacterRegistered) SelectCurrentCharacter();
-        DrawShellBanner(rotation, mini: true);
-        var nativeRoot = ImGui.GetID("");
-        var lcars = MaterialTheme.Current.IsLcars;
-        if (lcars && !UIConstants.BeginPanel("BeastmasterMiniRunFrame")) return;
-        if (lcars) ImGuiP.PushOverrideID(nativeRoot);
-        try
+        DrawCharacterPicker(mini: true);
+        ImGui.Spacing();
+        var ready = plugin.CanStartBeastmaster(out var blocker);
+        var service = plugin.BeastmasterService;
+        var settings = ViewedConfig == null ? null : ViewingCurrent && plugin.BeastmasterOwnsWork ? service.Settings : Settings;
+        if (UIConstants.BeginPanel("BeastmasterMiniRunFrame"))
         {
-            DrawCharacterPicker();
-            var ready = plugin.CanStartBeastmaster(out var blocker);
-            DrawRunControls(ready, blocker, mini: true);
-            if (ViewedConfig != null)
+            if (!ViewingCurrent && ViewedConfig != null)
+                UiGui.TextDisabled(UiText.F("Saved data for {0}", DisplayIdentity(viewedCharacterKey)));
+            if (service.HasRunDisplay)
             {
-                if (!ViewingCurrent) UiGui.TextDisabled(UiText.F("Saved data for {0}", DisplayIdentity(viewedCharacterKey)));
-                var settings = ViewingCurrent && plugin.BeastmasterOwnsWork ? plugin.BeastmasterService.Settings : Settings;
-                using (UiText.Font(UiFontRole.BodyStrong)) UiGui.TextWrapped(RunBoardName(settings.Board));
-                UiGui.TextWrapped(settings.Goal == BeastmasterRunGoal.TrainOwned ? "Train owned familiars" : "Fixed board runs");
-                UiGui.TextWrapped(TeamMethodCaption(settings));
-                DrawTrainingProgress(settings, "Mini");
+                var playingRun = service.State is not (BeastmasterService.RunState.Idle or BeastmasterService.RunState.Complete or BeastmasterService.RunState.Failed);
+                var statusColor = service.IsPaused || service.State == BeastmasterService.RunState.Recovering ? UIConstants.Amber
+                    : service.State == BeastmasterService.RunState.Failed ? VermaxionPresentation.Error : VermaxionPresentation.Ready;
+                DrawMiniStatusRow(UiText.Beastmaster(service.StatusText), playingRun
+                    ? UiText.F("Run {0}/{1}", Math.Clamp(service.CurrentRun, 1, service.DisplayRunLimit), service.DisplayRunLimit) : "", strong: true, color: statusColor);
+                if (ImGui.IsItemHovered()) UiGui.SetTooltip(BuildRunDetail(ready, blocker));
+                DrawMiniStatusRow(RunBoardName(service.DisplayBoard), service.RouteStepCount > 0
+                    ? UiText.F("Route {0:00} · {1}/{2} steps", service.EffectiveBoard, service.RouteStep, service.RouteStepCount) : "", strong: true);
             }
-            if (!ViewingCurrent && !string.IsNullOrEmpty(PlayingCharacterKey))
-                UiGui.TextDisabled(UiText.F("Playing: {0}", DisplayIdentity(PlayingCharacterKey)));
-            var service = plugin.BeastmasterService;
-            if (service.RouteStepCount > 0)
-                UiGui.TextDisabled(UiText.F("Route {0:00} · {1}/{2} steps", service.EffectiveBoard, service.RouteStep, service.RouteStepCount));
+            else DrawMiniStatusRow(BuildRunDetail(ready, blocker, includeGoal: false), "", strong: true);
+            if (settings != null)
+            {
+                var goal = settings.Goal switch
+                {
+                    BeastmasterRunGoal.TrainOwned => UiText.T("Train owned familiars"),
+                    BeastmasterRunGoal.FixedRuns => UiText.T("Fixed board runs"),
+                    _ => RunGoalSummary(),
+                };
+                var method = TeamMethodCaption(settings);
+                DrawMiniStatusRow(goal.Length == 0 ? method : goal + " · " + method, service.HasRunDisplay
+                    ? UiText.F("{0}/{1} runs completed", service.DisplayCompletedRuns, service.DisplayRunLimit) : "");
+            }
+            if (!string.IsNullOrWhiteSpace(service.RepairStatus)) UiGui.TextDisabled(UiText.Beastmaster(service.RepairStatus));
+            if (!string.IsNullOrWhiteSpace(service.FoodStatus)) UiGui.TextDisabled(UiText.Beastmaster(service.FoodStatus));
+            if (service.StopAfterNextOutcome) UiGui.TextDisabled("Stopping when the current board ends.");
+            UIConstants.EndPanel();
         }
-        finally
+        DrawRunControls(ready, blocker, mini: true);
+        ImGui.Spacing();
+        if (settings != null && UIConstants.BeginPanel("BeastmasterMiniTraining"))
         {
-            if (lcars) { ImGui.PopID(); UIConstants.EndPanel(); }
+            DrawTrainingProgress(settings, "Mini", mini: true);
+            UIConstants.EndPanel();
         }
+        ImGui.Spacing();
+        DrawMiniArtwork(rotation);
+    }
+
+    private static void DrawMiniStatusRow(string text, string detail, bool strong = false, Vector4? color = null)
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        ImGui.BeginGroup();
+        float left;
+        using (UiText.Font(strong ? UiFontRole.BodyStrong : UiFontRole.Body))
+        {
+            left = MaterialText.Measure(text).X;
+            if (color.HasValue) UIConstants.WrappedText(color.Value, text, translate: false);
+            else MaterialText.TextWrapped(text);
+        }
+        if (detail.Length > 0)
+        {
+            var right = MaterialText.Measure(detail).X;
+            if (left + right + ImGui.GetStyle().ItemSpacing.X <= width)
+                ImGui.SameLine(0, width - left - right);
+            MaterialText.TextDisabled(detail);
+        }
+        ImGui.EndGroup();
     }
 
     private static void DrawShellTabUnderline()
@@ -253,31 +292,70 @@ internal sealed partial class BeastmasterWindow : Window
         ImGui.GetWindowDrawList().AddLine(new Vector2(min.X, max.Y), max, ImGui.GetColorU32(UIConstants.Blue), 2 * UIConstants.Scale);
     }
 
-    private void DrawShellBanner(BeastmasterSplashRotation? rotation = null, bool mini = false)
+    private void DrawMiniArtwork(BeastmasterSplashRotation rotation)
+    {
+        var root = ImGui.GetID("");
+        if (!UIConstants.BeginPanel("BeastmasterMiniArtwork")) return;
+        try
+        {
+            var show = plugin.Configuration.BeastmasterMiniSplashVisible;
+            var expanded = plugin.Configuration.BeastmasterMiniSplashExpanded;
+            var width = ImGui.GetContentRegionAvail().X;
+            var index = rotation.Current(Environment.TickCount64);
+            var texture = GetSplashTexture(index);
+            var scale = UIConstants.Scale;
+            var alongside = show && !expanded && width >= 460 * scale;
+            if (show)
+            {
+                var imageWidth = alongside ? MathF.Floor(width * .45f) : width;
+                var height = expanded && texture.Width > 0 && texture.Height > 0
+                    ? imageWidth * texture.Height / texture.Width : 100 * scale;
+                var min = ImGui.GetCursorScreenPos();
+                DrawSplashImage(texture, min, new Vector2(imageWidth, height));
+                ImGui.Dummy(new Vector2(imageWidth, height));
+                if (alongside) ImGui.SameLine();
+            }
+            ImGui.BeginGroup();
+            using (UiText.Font(UiFontRole.BodyStrong)) MaterialText.TextWrapped(UiText.T("BEASTMASTER"));
+            MaterialText.TextWrapped(UiText.T("THE CREWCIBLE"));
+            ImGuiP.PushOverrideID(root);
+            try { DrawSplashControls(rotation, index, show, expanded, mini: true); }
+            finally { ImGui.PopID(); ImGui.EndGroup(); }
+        }
+        finally { UIConstants.EndPanel(); }
+    }
+
+    private static Dalamud.Interface.Textures.TextureWraps.IDalamudTextureWrap GetSplashTexture(int index)
+        => Plugin.TextureProvider.GetFromFile(Path.Combine(Plugin.PluginInterface.AssemblyLocation.DirectoryName ?? "",
+            $"beastmaster-splash-{index + 1:00}-v{(index < 10 ? 2 : 1)}.jpg")).GetWrapOrEmpty();
+
+    private static void DrawSplashImage(Dalamud.Interface.Textures.TextureWraps.IDalamudTextureWrap texture, Vector2 min, Vector2 size)
+    {
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(min, min + size, ImGui.GetColorU32(UIConstants.Panel));
+        if (texture.Handle.Handle == 0 || texture.Width <= 0 || texture.Height <= 0) return;
+        var visibleHeight = Math.Min(1f, size.Y / size.X * texture.Width / texture.Height);
+        var visibleWidth = Math.Min(1f, size.X / size.Y * texture.Height / texture.Width);
+        var uvMin = new Vector2((1 - visibleWidth) / 2, (1 - visibleHeight) / 2);
+        draw.AddImage(texture.Handle, min, min + size, uvMin, Vector2.One - uvMin);
+    }
+
+    private void DrawShellBanner()
     {
         var compact = plugin.Configuration.CompactUi;
-        var show = mini ? plugin.Configuration.BeastmasterMiniSplashVisible : plugin.Configuration.BeastmasterSplashVisible;
-        var expanded = mini ? plugin.Configuration.BeastmasterMiniSplashExpanded : plugin.Configuration.BeastmasterSplashExpanded;
-        var selectedRotation = rotation ?? splashes;
+        var show = plugin.Configuration.BeastmasterSplashVisible;
+        var expanded = plugin.Configuration.BeastmasterSplashExpanded;
         var width = ImGui.GetContentRegionAvail().X;
-        var index = selectedRotation.Current(Environment.TickCount64);
-        var texture = Plugin.TextureProvider.GetFromFile(Path.Combine(Plugin.PluginInterface.AssemblyLocation.DirectoryName ?? "",
-            $"beastmaster-splash-{index + 1:00}-v{(index < 10 ? 2 : 1)}.jpg")).GetWrapOrEmpty();
+        var index = splashes.Current(Environment.TickCount64);
+        var texture = GetSplashTexture(index);
         var height = show ? expanded && texture.Width > 0 && texture.Height > 0 ? width * texture.Height / texture.Width :
             Math.Clamp(width / (compact ? 5.8f : 4.8f), 92 * UIConstants.Scale, (compact ? 150 : 210) * UIConstants.Scale) :
             ImGui.GetFrameHeightWithSpacing() * (width < 720 * UIConstants.Scale ? 3 : 2) + 10 * UIConstants.Scale;
         var min = ImGui.GetCursorScreenPos();
         var max = min + new Vector2(width, height);
         var draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(min, max, ImGui.GetColorU32(UIConstants.Panel));
-        if (show && texture.Handle.Handle != 0 && texture.Width > 0 && texture.Height > 0)
-        {
-            // Cover the fixed banner without distorting the approved illustration.
-            var visibleHeight = Math.Min(1f, height / width * texture.Width / texture.Height);
-            var visibleWidth = Math.Min(1f, width / height * texture.Height / texture.Width);
-            var uvMin = new Vector2((1 - visibleWidth) / 2, (1 - visibleHeight) / 2);
-            draw.AddImage(texture.Handle, min, max, uvMin, Vector2.One - uvMin);
-        }
+        if (show) DrawSplashImage(texture, min, new Vector2(width, height));
+        else draw.AddRectFilled(min, max, ImGui.GetColorU32(UIConstants.Panel));
         var shade = ImGui.ColorConvertFloat4ToU32(new Vector4(0.01f, .06f, .08f, .72f));
         var clear = ImGui.ColorConvertFloat4ToU32(Vector4.Zero);
         draw.AddRectFilledMultiColor(min, max, shade, clear, clear, shade);
@@ -311,39 +389,49 @@ internal sealed partial class BeastmasterWindow : Window
         var controlsWidth = new[] { "<", ">", expandLabel, showLabel }.Sum(label => UIConstants.ButtonWidth(label)) +
             MaterialText.Measure(count).X + ImGui.GetStyle().ItemSpacing.X * 4 + 12 * UIConstants.Scale;
         ImGui.SetCursorScreenPos(new Vector2(Math.Max(min.X + 4 * UIConstants.Scale, max.X - controlsWidth), min.Y + 6 * UIConstants.Scale));
+        DrawSplashControls(splashes, index, show, expanded, mini: false);
+        ImGui.SetCursorScreenPos(min);
+        ImGui.Dummy(new Vector2(width, height));
+    }
+
+    private void DrawSplashControls(BeastmasterSplashRotation rotation, int index, bool show, bool expanded, bool mini)
+    {
+        var count = UiText.F("{0:00} / {1:00}", index + 1, SplashCount);
+        var expandLabel = expanded ? "Collapse" : "Expand";
+        var showLabel = show ? "Hide" : "Show";
         ImGui.PushID(mini ? "MiniSplash" : "FullSplash");
         using (var controls = MaterialControls.Push(MaterialControlContext.Toolbar))
         {
-            if (UIConstants.Button("<")) selectedRotation.Previous(Environment.TickCount64);
-            ImGui.SameLine();
-            if (UIConstants.Button(">")) selectedRotation.Next(Environment.TickCount64);
-            ImGui.SameLine();
+            if (UIConstants.Button("<")) rotation.Previous(Environment.TickCount64);
+            UIConstants.SameLineIfFits(">");
+            if (UIConstants.Button(">")) rotation.Next(Environment.TickCount64);
+            UIConstants.SameLineIfFits(expandLabel);
             if (UIConstants.Button(expandLabel))
             {
                 if (mini) plugin.Configuration.BeastmasterMiniSplashExpanded = !expanded;
                 else plugin.Configuration.BeastmasterSplashExpanded = !expanded;
                 plugin.Configuration.Save();
             }
-            ImGui.SameLine();
+            UIConstants.SameLineIfFits(showLabel);
             if (UIConstants.Button(showLabel))
             {
                 if (mini) plugin.Configuration.BeastmasterMiniSplashVisible = !show;
                 else plugin.Configuration.BeastmasterSplashVisible = !show;
                 plugin.Configuration.Save();
             }
-            ImGui.SameLine();
+            UIConstants.SameLineIfFits(count, MaterialText.Measure(count).X);
             MaterialText.Text(count);
         }
         ImGui.PopID();
-        ImGui.SetCursorScreenPos(min);
-        ImGui.Dummy(new Vector2(width, height));
     }
 
-    private void DrawCharacterPicker()
+    private void DrawCharacterPicker(bool mini = false)
     {
+        var width = ImGui.GetContentRegionAvail().X;
         UiGui.TextUnformatted("Character");
-        UIConstants.SameLineIfFits("Current character", Math.Min(350 * UIConstants.Scale, ImGui.GetContentRegionAvail().X));
-        ImGui.SetNextItemWidth(Math.Min(380 * UIConstants.Scale, ImGui.GetContentRegionAvail().X));
+        var pickerWidth = mini ? Math.Clamp(width * .53f, 140 * UIConstants.Scale, 380 * UIConstants.Scale) : 380 * UIConstants.Scale;
+        UIConstants.SameLineIfFits("Current character", Math.Min(mini ? pickerWidth : 350 * UIConstants.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.SetNextItemWidth(Math.Min(pickerWidth, ImGui.GetContentRegionAvail().X));
         var playingCharacter = PlayingCharacterKey;
         if (UIConstants.BeginCombo("##BeastmasterCharacter", ViewedConfig == null
                 ? string.IsNullOrEmpty(playingCharacter) ? UiText.T("No recorded character") : DisplayIdentity(playingCharacter)
@@ -370,6 +458,11 @@ internal sealed partial class BeastmasterWindow : Window
             Plugin.ClientState.IsLoggedIn && !plugin.IsCharacterRegistered ? "Waiting" : "Offline";
         UIConstants.SameLineIfFits(state);
         UiGui.TextColored(ViewingCurrent ? VermaxionPresentation.Ready : UIConstants.Metadata, state);
+        if (mini)
+        {
+            UIConstants.SameLineIfFits("Full window");
+            if (UIConstants.Button("Full window##BeastmasterView")) IsOpen = true;
+        }
         if (!ViewingCurrent && !string.IsNullOrEmpty(playingCharacter))
             UiGui.TextDisabled(UiText.F("Playing: {0}", DisplayIdentity(playingCharacter)));
         EditorTooltip("Only characters with recorded beasts are listed.");
@@ -380,14 +473,17 @@ internal sealed partial class BeastmasterWindow : Window
 
     private void DrawRunControls(bool ready, string blocker, bool mini = false)
     {
-        ImGui.Separator();
         var service = plugin.BeastmasterService;
-        var status = BuildRunDetail(ready, blocker, includeGoal: false);
-        if (scheduleTabActive && !mini && !plugin.BeastmasterOwnsWork) status += "\n" + UiText.T("Settings saved automatically");
-        UIConstants.WrappedText(service.IsPaused || service.State == BeastmasterService.RunState.Recovering ? UIConstants.Amber : service.State == BeastmasterService.RunState.Failed
-            ? VermaxionPresentation.Error : ready || service.IsActive ? VermaxionPresentation.Ready : UIConstants.Metadata, status, translate: false);
-        var goal = RunGoalSummary();
-        if (goal.Length > 0) UIConstants.WrappedText(UIConstants.Metadata, goal, translate: false);
+        if (!mini)
+        {
+            ImGui.Separator();
+            var status = BuildRunDetail(ready, blocker, includeGoal: false);
+            if (scheduleTabActive && !plugin.BeastmasterOwnsWork) status += "\n" + UiText.T("Settings saved automatically");
+            UIConstants.WrappedText(service.IsPaused || service.State == BeastmasterService.RunState.Recovering ? UIConstants.Amber : service.State == BeastmasterService.RunState.Failed
+                ? VermaxionPresentation.Error : ready || service.IsActive ? VermaxionPresentation.Ready : UIConstants.Metadata, status, translate: false);
+            var goal = RunGoalSummary();
+            if (goal.Length > 0) UIConstants.WrappedText(UIConstants.Metadata, goal, translate: false);
+        }
         ImGui.BeginDisabled(!Plugin.ClientState.IsLoggedIn);
         using (var startStyle = new MaterialStyleScope())
         {
@@ -414,12 +510,10 @@ internal sealed partial class BeastmasterWindow : Window
         if (UIConstants.ButtonWithCaption("StopAfterNextOutcome##Beastmaster", UiText.T(stopNextLabel)))
             service.ToggleStopAfterNextOutcome();
         ImGui.EndDisabled();
-        var viewLabel = mini ? "Full window" : "Mini view";
-        UIConstants.SameLineIfFits(viewLabel);
-        if (UIConstants.Button(viewLabel + "##BeastmasterView"))
+        if (!mini)
         {
-            if (mini) IsOpen = true;
-            else plugin.BeastmasterMiniWindow.IsOpen = true;
+            UIConstants.SameLineIfFits("Mini view");
+            if (UIConstants.Button("Mini view##BeastmasterView")) plugin.BeastmasterMiniWindow.IsOpen = true;
         }
         var fullStopWidth = UIConstants.ButtonWidth("FULL STOP") + 28 * UIConstants.Scale;
         UIConstants.SameLineIfFits("FULL STOP", fullStopWidth);

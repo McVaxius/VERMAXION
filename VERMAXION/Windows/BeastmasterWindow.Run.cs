@@ -269,7 +269,7 @@ internal sealed partial class BeastmasterWindow
         }
     }
 
-    private void DrawTrainingProgress(BeastmasterSettings settings, string id)
+    private void DrawTrainingProgress(BeastmasterSettings settings, string id, bool mini = false)
     {
         var owned = RecordedOwned();
         var target = TrainingTarget(settings);
@@ -283,14 +283,16 @@ internal sealed partial class BeastmasterWindow
             (settings.ClassificationLock == 0 || beast.Classification == settings.ClassificationLock) &&
             (settings.TeamMode != CrucibleTeamMode.Custom || settings.CustomTeam.Contains(beast.Number)));
         ImGui.PushID(id);
-        ImGui.ProgressBar(owned.Count > 0 ? (float)reached / owned.Count : 0, new Vector2(-1, ImGui.GetFrameHeight()),
+        if (mini)
+            DrawMiniStatusRow(UiText.T("Training progress"), UiText.F("{0} remaining", owned.Count - reached), strong: true);
+        ImGui.ProgressBar(owned.Count > 0 ? (float)reached / owned.Count : 0, new Vector2(-1, mini ? 22 * UIConstants.Scale : ImGui.GetFrameHeight()),
             UiText.F("{0}/{1} at Rank {2}", reached, owned.Count, target));
         UiGui.TextDisabled(UiText.F("{0} eligible to train · {1} excluded · {2} unknown rank", eligible, excluded, unknown));
         if (CharacterData.OwnershipObservedAtUtc == DateTime.MinValue)
             UiGui.TextDisabled("Ownership has not been fully observed. Training completion is unknown.");
         if (excluded > 0) UiGui.TextDisabled("Excluded familiars keep this goal incomplete.");
         var service = plugin.BeastmasterService;
-        if (ViewingCurrent && service.HasRunDisplay)
+        if (!mini && ViewingCurrent && service.HasRunDisplay)
             UiGui.TextDisabled(UiText.F("{0}/{1} runs completed", service.DisplayCompletedRuns, service.DisplayRunLimit));
         ImGui.PopID();
     }

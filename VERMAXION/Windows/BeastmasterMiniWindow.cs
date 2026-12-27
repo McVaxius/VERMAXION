@@ -19,7 +19,7 @@ internal sealed class BeastmasterMiniWindow : Window
         : base("VERMAXION · Beastmaster Mini##VermaxionBeastmasterMini", ImGuiWindowFlags.None)
     {
         this.plugin = plugin;
-        Size = new Vector2(560, 620);
+        Size = new Vector2(560, 500);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints
         {

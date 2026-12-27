@@ -177,68 +177,34 @@ public class MainWindow : Window, IDisposable
 
         var compact = plugin.Configuration.CompactUi;
         var scale = UIConstants.Scale;
-        var headerStart = ImGui.GetCursorScreenPos();
-        var markSize = (compact ? new Vector2(36, 31) : new Vector2(46, 39)) * scale;
-        var icon = plugin.OriginalIcon;
-        var imageMin = headerStart + new Vector2(2, 2) * scale;
-        MaterialCanvas.DrawImage(ImGui.GetWindowDrawList(), icon.Handle, icon.Size, imageMin, imageMin + markSize);
-        using (UiText.Font(compact ? UiFontRole.CompactTitle : UiFontRole.Title))
-        {
-            var callerScale = ImGuiP.GetCurrentWindow().FontWindowScale;
-            try
-            {
-                ImGui.SetWindowFontScale(callerScale * (compact ? 1f : .86f));
-                var titleOffset = 0f;
-                unsafe
-                {
-                    var font = ImGui.GetFont(); var fontScale = ImGui.GetFontSize() / font.FontSize;
-                    var top = float.MaxValue; var bottom = float.MinValue;
-                    foreach (var character in "VERMAXION")
-                    {
-                        var glyph = ImGui.FindGlyphNoFallback(font, character);
-                        if (glyph.Handle == null) continue;
-                        top = MathF.Min(top, glyph.Handle->Y0 * fontScale); bottom = MathF.Max(bottom, glyph.Handle->Y1 * fontScale);
-                    }
-                    if (top <= bottom) titleOffset = (markSize.Y + 4 * scale - (bottom - top)) * .5f - top;
-                }
-                ImGui.SetCursorScreenPos(headerStart + new Vector2(markSize.X + (compact ? 14 : 18) * scale, titleOffset));
-                UiGui.TextUnformatted("VERMAXION");
-            }
-            finally { ImGui.SetWindowFontScale(callerScale); }
-        }
-        // Ko-fi donation button in upper right
-        UIConstants.SameLineIfFits("\u2661 Ko-fi \u2661");
-        if (UiGui.SmallButton("\u2661 Ko-fi \u2661"))
-        {
-            System.Diagnostics.Process.Start(new ProcessStartInfo
-            {
-                FileName = "https://ko-fi.com/mcvaxius",
-                UseShellExecute = true
-            });
-        }
-        if (ImGui.IsItemHovered())
-        {
-            UiGui.SetTooltip("Support development on Ko-fi");
-        }
-        ImGui.Separator();
+        var ownerId = ImGui.GetID("");
+        var legacyActionWidth = Math.Max(140 * scale, MathF.Floor((ImGui.GetContentRegionAvail().X - 5 * ImGui.GetStyle().ItemSpacing.X) / 6));
 
         if (plugin.Configuration.KrangleEnabled && !string.IsNullOrEmpty(charKey))
             displayName = KrangleService.KrangleName(charKey);
 
         var account = plugin.ConfigManager.GetCurrentAccount();
-        var wideHeader = ImGui.GetContentRegionAvail().X >= 740 * scale;
+        float runWidth, stopWidth;
+        using (UiText.Font(UiFontRole.Action))
+        {
+            runWidth = Math.Max(84 * scale, UIConstants.ButtonWidth("Run All") + 28 * scale);
+            stopWidth = Math.Max(93 * scale, UIConstants.ButtonWidth("FULL STOP") + 28 * scale);
+        }
+        var actionWidth = runWidth + stopWidth + ImGui.GetStyle().ItemSpacing.X * 3;
+        if (engine.IsRunning) actionWidth += UIConstants.ButtonWidth("Cancel") + ImGui.GetStyle().ItemSpacing.X;
+        var wideHeader = ImGui.GetContentRegionAvail().X >= actionWidth + 640 * scale;
         var lineHeight = ImGui.GetTextLineHeight();
         var lineGap = ImGui.GetStyle().ItemSpacing.Y;
         var rowPadding = ImGui.GetStyle().CellPadding.Y * 2;
-        var runtimeHeight = MathF.Ceiling(lineHeight * 3 + lineGap * 2 + rowPadding) + scale;
+        var runtimeHeight = MathF.Ceiling(lineHeight * 2 + lineGap + rowPadding) + scale;
         var switchHeight = MathF.Ceiling(lineHeight + lineGap + 26 * scale + rowPadding) + scale;
-        var statusHeight = wideHeader ? Math.Max((compact ? 64 : VermaxionPresentation.MainStatus) * scale, Math.Max(runtimeHeight, switchHeight)) : 0;
+        var statusHeight = wideHeader ? Math.Max((compact ? 52 : 61) * scale, Math.Max(runtimeHeight, switchHeight)) : 0;
         var statusStart = ImGui.GetCursorScreenPos();
         var statusWidth = ImGui.GetContentRegionAvail().X;
         var statusDraw = ImGui.GetWindowDrawList();
         var headerId = ImGui.GetID("DashboardHeader");
         var scopeBottom = statusStart.Y;
-        var headerFlags = ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV;
+        var headerFlags = ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingStretchProp;
         statusDraw.ChannelsSplit(2);
         statusDraw.ChannelsSetCurrent(1);
         try
@@ -246,12 +212,29 @@ public class MainWindow : Window, IDisposable
             using var framePadding = new MaterialStyleScope();
             if (MaterialTheme.Current.IsLcars)
                 framePadding.Style(ImGuiStyleVar.CellPadding, Vector2.Max(ImGui.GetStyle().CellPadding, new Vector2(18, 12) * scale));
-            if (ImGui.BeginTable("DashboardHeader", wideHeader ? 5 : 2, headerFlags))
+            if (ImGui.BeginTable("DashboardHeader", wideHeader ? 6 : 2, headerFlags))
             {
                 headerId = ImGui.GetID("");
+                ImGui.TableSetupColumn("Account", ImGuiTableColumnFlags.WidthStretch, 1.05f);
+                ImGui.TableSetupColumn("Current Character", ImGuiTableColumnFlags.WidthStretch, 1.45f);
+                if (wideHeader)
+                {
+                    ImGui.TableSetupColumn("Enabled", ImGuiTableColumnFlags.WidthStretch, .85f);
+                    ImGui.TableSetupColumn("Krangle", ImGuiTableColumnFlags.WidthStretch, 1.14f);
+                    ImGui.TableSetupColumn("Runtime", ImGuiTableColumnFlags.WidthStretch, 1.55f);
+                    ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, actionWidth);
+                }
                 ImGui.TableNextRow();
                 DrawHeaderScope();
-                if (wideHeader) DrawHeaderControls();
+                if (wideHeader)
+                {
+                    DrawHeaderControls();
+                    ImGui.TableNextColumn();
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + Math.Max(0, (statusHeight - ImGui.GetFrameHeight() - rowPadding) * .5f));
+                    ImGuiP.PushOverrideID(ownerId);
+                    try { DrawRunActions(); }
+                    finally { ImGui.PopID(); }
+                }
                 var table = ImGuiP.GetCurrentTable();
                 ImGuiP.TableEndRow(table);
                 scopeBottom = table.RowPosY2;
@@ -284,45 +267,53 @@ public class MainWindow : Window, IDisposable
             statusDraw.ChannelsMerge();
         }
         ImGui.SetCursorScreenPos(new Vector2(statusStart.X, Math.Max(ImGui.GetCursorScreenPos().Y, statusStart.Y + statusHeight)));
-        ImGui.Dummy(new Vector2(0, (compact ? 8 : 12) * scale));
+        ImGui.Dummy(new Vector2(0, (compact ? 3 : 6) * scale));
+        if (!wideHeader) DrawRunActions();
         if (MaterialTheme.Current.IsLcars)
         {
             DrawFramedControls("MainAppearanceFrame", "Window appearance", plugin.DrawLcarsQuickPreferences);
             DrawFramedControls("MainActionsFrame", "Actions", DrawControls);
         }
         else DrawControls();
-        var watchFishingWindows=plugin.Configuration.OceanFishingWindowWatchEnabled;
-        if(UIConstants.Checkbox("Watch Ocean Fishing windows",ref watchFishingWindows))
-        {
-            plugin.Configuration.OceanFishingWindowWatchEnabled=watchFishingWindows;
-            plugin.Configuration.Save();
-        }
-        if(ImGui.IsItemHovered()) UiGui.SetTooltip("Actively check for Ocean Fishing windows without AR pre/post processing. Relogs and fishes using your configured fishing settings.");
+        DrawFramedControls("DashboardScheduleControls", string.Empty, DrawScheduleControls);
 
-        ImGui.BeginDisabled(account == null);
-        var timerEnabled = account?.RetainerlessTimerEnabled ?? false;
-        if (UIConstants.Checkbox("Run due tasks on a timer", ref timerEnabled) && account != null)
+        void DrawScheduleControls()
         {
-            account.RetainerlessTimerEnabled = timerEnabled;
-            plugin.ConfigManager.SaveCurrentAccount();
+            var watchFishingWindows = plugin.Configuration.OceanFishingWindowWatchEnabled;
+            if (UIConstants.Checkbox("Watch Ocean Fishing windows", ref watchFishingWindows))
+            {
+                plugin.Configuration.OceanFishingWindowWatchEnabled = watchFishingWindows;
+                plugin.Configuration.Save();
+            }
+            if (ImGui.IsItemHovered()) UiGui.SetTooltip("Actively check for Ocean Fishing windows without AR pre/post processing. Relogs and fishes using your configured fishing settings.");
+
+            UIConstants.SameLineIfFits("Run due tasks on a timer", MaterialText.Measure(UiText.T("Run due tasks on a timer")).X + 36 * scale);
+            ImGui.BeginDisabled(account == null);
+            var timerEnabled = account?.RetainerlessTimerEnabled ?? false;
+            if (UIConstants.Checkbox("Run due tasks on a timer", ref timerEnabled) && account != null)
+            {
+                account.RetainerlessTimerEnabled = timerEnabled;
+                plugin.ConfigManager.SaveCurrentAccount();
+            }
+            if (ImGui.IsItemHovered())
+                UiGui.SetTooltip("For this runtime account and logged-in character only. Runs enabled, due tasks in both phases when idle. FULL STOP clears pending timer work.");
+            var timerInterval = account?.RetainerlessTimerIntervalMinutes ?? 30;
+            UIConstants.SameLineIfFits("Timer interval (minutes)", MaterialText.Measure(UiText.T("Timer interval (minutes)")).X + 130 * scale);
+            ImGui.SetNextItemWidth(120 * scale);
+            if (UIConstants.InputInt("Timer interval (minutes)", ref timerInterval, 1, 10) && account != null)
+            {
+                account.RetainerlessTimerIntervalMinutes = timerInterval;
+                plugin.ConfigManager.SaveCurrentAccount();
+            }
+            ImGui.EndDisabled();
         }
-        if (ImGui.IsItemHovered())
-            UiGui.SetTooltip("For this runtime account and logged-in character only. Runs enabled, due tasks in both phases when idle. FULL STOP clears pending timer work.");
-        var timerInterval = account?.RetainerlessTimerIntervalMinutes ?? 30;
-        ImGui.SetNextItemWidth(120 * scale);
-        if (UIConstants.InputInt("Timer interval (minutes)", ref timerInterval, 1, 10) && account != null)
-        {
-            account.RetainerlessTimerIntervalMinutes = timerInterval;
-            plugin.ConfigManager.SaveCurrentAccount();
-        }
-        ImGui.EndDisabled();
 
         void DrawHeaderScope()
         {
             ImGui.TableNextColumn(); UiGui.TextDisabled("Account");
-            MaterialText.Text(string.IsNullOrWhiteSpace(account?.AccountAlias) ? UiText.T("No account selected") :
+            MaterialText.TextWrapped(string.IsNullOrWhiteSpace(account?.AccountAlias) ? UiText.T("No account selected") :
                 plugin.Configuration.KrangleEnabled ? KrangleService.KrangleName(account.AccountAlias) : account.AccountAlias);
-            ImGui.TableNextColumn(); UiGui.TextDisabled("Current Character"); MaterialText.Text(displayName);
+            ImGui.TableNextColumn(); UiGui.TextDisabled("Current Character"); MaterialText.TextWrapped(displayName);
         }
 
         void DrawHeaderControls()
@@ -344,7 +335,9 @@ public class MainWindow : Window, IDisposable
             UiGui.TextColored(engine.RegistryReady ? UIConstants.Mint : UIConstants.Amber,
                 engine.RegistryReady ? plugin.CrewcibleOwnsStatus ? UiText.T("Ready")
                     : UiText.F("Ready / {0}", UiText.T(engine.State.ToString())) : "Blocked");
-            UiGui.TextDisabled(UiText.F("{0} pending", engine.GetPendingTaskCount()));
+            var pending = UiText.F("{0} pending", engine.GetPendingTaskCount());
+            UIConstants.SameLineIfFits(pending, MaterialText.Measure(pending).X);
+            MaterialText.TextDisabled(pending);
             if (ImGui.IsItemHovered()) UiGui.SetTooltip(plugin.CrewcibleOwnsStatus ? UiText.T(engine.RegistryDiagnostic)
                 : string.Join("\n", UiText.T(engine.StatusText), UiText.T(engine.RegistryDiagnostic), UiText.T(engine.ActiveHandoffBlocker)));
         }
@@ -352,59 +345,61 @@ public class MainWindow : Window, IDisposable
         void DrawFramedControls(string id, string title, Action draw)
         {
             var originalRoot = ImGui.GetID("");
-            if (!UIConstants.BeginPanel(id, title)) return;
+            if (!UIConstants.BeginPanel(id, title.Length == 0 ? null : title)) return;
             ImGuiP.PushOverrideID(originalRoot);
             try { draw(); }
             finally { ImGui.PopID(); UIConstants.EndPanel(); }
             ImGui.Spacing();
         }
 
-        void DrawControls()
+        void DrawRunActions()
         {
             using var actionFont = UiText.Font(UiFontRole.Action);
-            if (!engine.RegistryReady && UIConstants.Button("Open Task Order"))
-                plugin.ConfigWindow.OpenTaskOrder();
-
-            // Control buttons row
-            // FULL STOP stays above task scrolling, with an explicit border in every state.
-            var actionHeight = MaterialControlMetrics.Measure(MaterialTheme.Metrics, ImGui.GetTextLineHeight(), MaterialControlContext.Toolbar).Height;
-            var available = ImGui.GetContentRegionAvail().X;
-            var gap = ImGui.GetStyle().ItemSpacing.X;
-            var previousWidth = Math.Max(140 * scale, MathF.Floor((available - 5 * gap) / 6));
-            var labels = new[] { "FULL STOP", "Run All", "Settings", "Crewcible", "Verminion", "Fish collection" };
-            var minimums = labels.Select(label => Math.Max(140 * scale, UIConstants.ButtonWidth(label) + 28 * scale)).ToArray();
-            var wideActions = minimums.Sum() + 5 * gap <= available;
-            var extra = wideActions ? (available - minimums.Sum() - 5 * gap) / 6 : 0;
-            var primaryExtra = wideActions ? extra : Math.Max(0, (available - minimums[0] - minimums[1] - gap) / 2);
-            var navigationExtra = wideActions ? extra : Math.Max(0, (available - minimums.Skip(2).Sum() - 3 * gap) / 4);
-            var widths = minimums.Select((minimum, index) => MathF.Floor(minimum + (index < 2 ? primaryExtra : navigationExtra))).ToArray();
-            if (UIConstants.FullStopButton(new Vector2(widths[0], actionHeight), previousWidth)) plugin.FullStop();
-            UIConstants.SameLineIfFits("Run All", widths[1]);
-
+            var height = (compact ? 26 : 28) * scale;
             ImGui.BeginDisabled(engine.IsRunning || plugin.DadHandoffBlocksNewWork);
-            if (UIConstants.Button("Run All", new Vector2(widths[1], actionHeight), true, previousWidth))
+            if (UIConstants.Button("Run All", new Vector2(runWidth, height), true, legacyActionWidth))
                 RunAll();
             ImGui.EndDisabled();
+            UIConstants.SameLineIfFits("FULL STOP", stopWidth);
+            if (UIConstants.FullStopButton(new Vector2(stopWidth, height), legacyActionWidth)) plugin.FullStop();
             if (engine.IsRunning)
             {
                 UIConstants.SameLineIfFits("Cancel");
                 if (UIConstants.Button("Cancel"))
                     CancelRun();
             }
-            if (wideActions) UIConstants.SameLineIfFits("Settings", widths[2]);
-            if (UIConstants.Button("Settings", new Vector2(widths[2], actionHeight), true, previousWidth))
+        }
+
+        void DrawControls()
+        {
+            using var actionFont = UiText.Font(UiFontRole.Action);
+            var height = (compact ? 26 : 28) * scale;
+            if (NavigationButton("Settings", 87, first: true))
                 plugin.ToggleConfigUi();
-            UIConstants.SameLineIfFits("Crewcible", widths[3]);
-            if (UIConstants.Button("Crewcible", new Vector2(widths[3], actionHeight), true, previousWidth))
+            if (NavigationButton("Crewcible", 96))
                 plugin.BeastmasterWindow.IsOpen = true;
-            UIConstants.SameLineIfFits("Verminion", widths[4]);
-            if (UIConstants.Button("Verminion", new Vector2(widths[4], actionHeight), true, previousWidth))
+            if (NavigationButton("Verminion", 98))
                 plugin.VerminionWindow.IsOpen = true;
-            UIConstants.SameLineIfFits("Fish collection", widths[5]);
-            if (UIConstants.Button("Fish collection", new Vector2(widths[5], actionHeight), true, previousWidth))
+            if (NavigationButton("Fish collection", 127))
                 plugin.FishCollectionWindow.IsOpen = true;
             if (ImGui.IsItemHovered())
                 UiGui.SetTooltip("Open big and fabled fish collection.");
+            UIConstants.SameLineIfFits("\u2661 Ko-fi \u2661", 83 * scale);
+            if (UiGui.SmallButton("\u2661 Ko-fi \u2661"))
+                System.Diagnostics.Process.Start(new ProcessStartInfo { FileName = "https://ko-fi.com/mcvaxius", UseShellExecute = true });
+            if (ImGui.IsItemHovered()) UiGui.SetTooltip("Support development on Ko-fi");
+            if (!engine.RegistryReady)
+            {
+                UIConstants.SameLineIfFits("Open Task Order");
+                if (UIConstants.Button("Open Task Order")) plugin.ConfigWindow.OpenTaskOrder();
+            }
+
+            bool NavigationButton(string label, float minimum, bool first = false)
+            {
+                var width = Math.Max(minimum * scale, UIConstants.ButtonWidth(label) + 28 * scale);
+                if (!first) UIConstants.SameLineIfFits(label, width);
+                return UIConstants.Button(label, new Vector2(width, height), true, legacyActionWidth);
+            }
         }
 
         void DrawTaskSurface(bool favoritesOnly, bool attentionOnly = false)
@@ -594,8 +589,13 @@ public class MainWindow : Window, IDisposable
         }
 
         ImGui.Separator();
+        var tabsOrigin = ImGui.GetCursorScreenPos();
+        var tabsWidth = ImGui.GetContentRegionAvail().X;
+        var tabLabels = new[] { "Overview", "All Tasks", "Favorites" }.Select(UiText.T).ToArray();
+        var searchWidth = Math.Max(328 * scale, MaterialText.Measure(UiText.T("Find a task or required plugin...")).X + 42 * scale);
+        var searchBesideTabs = tabsWidth >= searchWidth + tabLabels.Sum(label => MaterialText.Measure(label).X + 26 * scale);
         bool tabsOpen;
-        using (MaterialText.PushLineHeight(new[] { "Overview", "All Tasks", "Favorites" }.Select(UiText.T).ToArray()))
+        using (MaterialText.PushLineHeight(tabLabels))
             tabsOpen = ImGui.BeginTabBar("MainTaskTabs", ImGuiTabBarFlags.FittingPolicyScroll);
         if (tabsOpen)
         {
@@ -610,8 +610,11 @@ public class MainWindow : Window, IDisposable
             if (UiGui.BeginTabItem(label))
             {
                 taskView = label;
-                UIConstants.SetNextItemWidth(-1f);
+                var contentOrigin = ImGui.GetCursorScreenPos();
+                if (searchBesideTabs) ImGui.SetCursorScreenPos(tabsOrigin + new Vector2(tabsWidth - searchWidth, 0));
+                UIConstants.SetNextItemWidth(searchBesideTabs ? searchWidth : -1f);
                 UiGui.SearchInputTextWithHint("##TaskSearch", "Find a task or required plugin...", ref taskSearch, 100);
+                if (searchBesideTabs) ImGui.SetCursorScreenPos(new Vector2(contentOrigin.X, Math.Max(contentOrigin.Y, ImGui.GetCursorScreenPos().Y)));
                 if (taskSearch.Length > 0 && UIConstants.Button("Clear search")) taskSearch = string.Empty;
                 var taskHeight = Math.Max(ImGui.GetTextLineHeightWithSpacing() * 6, ImGui.GetContentRegionAvail().Y);
                 if (ImGui.BeginChild("TaskBody##" + label, new Vector2(0, taskHeight), false))
@@ -1167,19 +1170,24 @@ public class MainWindow : Window, IDisposable
         string view)
     {
         var scale = UIConstants.Scale;
+        var detailed = view == "Overview" && plugin.Configuration.AutoWidthMainTaskColumns && ImGui.GetContentRegionAvail().X >= 790 * scale;
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X, scale));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, (UIConstants.Compact ? 2 : 4) * scale));
         ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(ImGui.GetStyle().CellPadding.X, (UIConstants.Compact ? 2 : 3) * scale));
         try
         {
-            if (plugin.Configuration.AutoWidthMainTaskColumns && ImGui.BeginTable("TaskHeadings", 3,
+            if (plugin.Configuration.AutoWidthMainTaskColumns && ImGui.BeginTable("TaskHeadings", detailed ? 6 : 3,
                 ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.Borders | ImGuiTableFlags.SizingStretchProp))
             {
-                ImGui.TableSetupColumn("Task", ImGuiTableColumnFlags.WidthStretch, 1f);
-                ImGui.TableSetupColumn("State & dependencies", ImGuiTableColumnFlags.WidthStretch, 1f);
-                ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, 180f * scale);
+                if (detailed) SetupOverviewColumns();
+                else
+                {
+                    ImGui.TableSetupColumn("Task", ImGuiTableColumnFlags.WidthStretch, 1f);
+                    ImGui.TableSetupColumn("State & dependencies", ImGuiTableColumnFlags.WidthStretch, 1f);
+                    ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, 180f * scale);
+                }
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
-                for (var column = 0; column < 3; column++)
+                for (var column = 0; column < (detailed ? 6 : 3); column++)
                     if (ImGui.TableSetColumnIndex(column))
                         UIConstants.WrappedText(UIConstants.Text, ImGui.TableGetColumnName(column));
                 ImGui.EndTable();
@@ -1204,6 +1212,17 @@ public class MainWindow : Window, IDisposable
             }
         }
         finally { ImGui.PopStyleVar(3); }
+
+        void SetupOverviewColumns()
+        {
+            ImGui.TableSetupColumn("Controls", ImGuiTableColumnFlags.WidthFixed, 75 * scale);
+            ImGui.TableSetupColumn("Task", ImGuiTableColumnFlags.WidthStretch, 2.65f);
+            ImGui.TableSetupColumn("State", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn("Cadence", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn("Dependencies", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+            ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, 180 * scale);
+        }
+
         void DrawGroup(string id, string label, IReadOnlyList<TaskRowDescriptor> groupRows)
         {
             if (groupRows.Count == 0 && !favoritesOnly) return;
@@ -1217,16 +1236,20 @@ public class MainWindow : Window, IDisposable
                     var automatic = plugin.Configuration.AutoWidthMainTaskColumns;
                     var flags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp |
                         (automatic ? ImGuiTableFlags.NoSavedSettings : ImGuiTableFlags.Resizable);
-                    if (ImGui.BeginTable(automatic ? "TaskRowsAutoV3" : "TaskRowsManualV3", 3, flags))
+                    if (ImGui.BeginTable(automatic ? "TaskRowsAutoV3" : "TaskRowsManualV3", detailed ? 6 : 3, flags))
                     {
                         var favoriteWidth = Math.Max(MaterialText.Measure(UiText.T("Favorite")).X,
                             MathF.Ceiling(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X +
                                 Math.Max(UIConstants.ButtonWidth("★"), UIConstants.ButtonWidth("☆"))) + UIConstants.Scale);
-                        ImGui.TableSetupColumn("Favorite", automatic ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed, automatic ? 1f : favoriteWidth);
-                        ImGui.TableSetupColumn("Task", ImGuiTableColumnFlags.WidthStretch, 1f);
-                        ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, 180f * UIConstants.Scale);
+                        if (detailed) SetupOverviewColumns();
+                        else
+                        {
+                            ImGui.TableSetupColumn("Favorite", automatic ? ImGuiTableColumnFlags.WidthStretch : ImGuiTableColumnFlags.WidthFixed, automatic ? 1f : favoriteWidth);
+                            ImGui.TableSetupColumn("Task", ImGuiTableColumnFlags.WidthStretch, 1f);
+                            ImGui.TableSetupColumn("Actions", ImGuiTableColumnFlags.WidthFixed, 180f * UIConstants.Scale);
+                        }
                         if (!automatic) UiGui.TableHeadersRow();
-                        foreach (var row in groupRows) DrawDashboardRow(row, !favoritesOnly, loadedPluginInternalNames);
+                        foreach (var row in groupRows) DrawDashboardRow(row, !favoritesOnly, loadedPluginInternalNames, detailed);
                         ImGui.EndTable();
                     }
                 }
@@ -1239,7 +1262,8 @@ public class MainWindow : Window, IDisposable
     private void DrawDashboardRow(
         TaskRowDescriptor row,
         bool showDiagnosticActions,
-        IReadOnlySet<string> loadedPluginInternalNames)
+        IReadOnlySet<string> loadedPluginInternalNames,
+        bool detailed)
     {
         var collection = row.Task == "Fish collection" ||
             row.Feature?.Id == AutomationCatalog.Fishing && plugin.FishCollection.IsActive;
@@ -1280,9 +1304,9 @@ public class MainWindow : Window, IDisposable
                 UiGui.SetTooltip(isFavorite ? "Remove from Favorites" : "Add to Favorites");
         }
 
-        if (automatic && row.Feature != null)
+        if (automatic && !detailed && row.Feature != null)
             UIConstants.SameLineIfFits(row.Task, MaterialText.Measure(UiText.T(row.Task)).X);
-        if (!automatic) ImGui.TableSetColumnIndex(1);
+        if (!automatic || detailed) ImGui.TableSetColumnIndex(1);
         var split = !automatic && ImGui.BeginTable("TaskDetails_" + row.Id, 2, ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV);
         if (split) { ImGui.TableNextRow(); ImGui.TableSetColumnIndex(0); }
         ImGui.PushTextWrapPos(0f);
@@ -1291,13 +1315,14 @@ public class MainWindow : Window, IDisposable
         if (ImGui.IsItemHovered())
             UiGui.SetTooltip(UiText.F($"{BuildTaskTooltip(row, StatusText)}\nDependencies: {UiText.T(dependencySummary.Tooltip)}"));
 
-        if (automatic || split) ImGui.TableSetColumnIndex(1);
+        if (detailed) ImGui.TableSetColumnIndex(2);
+        else if (automatic || split) ImGui.TableSetColumnIndex(1);
         var timing = row.Feature == null ? "On demand" : FormatWhen(row);
         var readiness = dependencySummary.Checks.Count == 0 ? "No dependencies required" : dependencySummary.Label;
         var status = string.IsNullOrWhiteSpace(row.Status) || row.Status == row.Feature?.CadenceLabel ? UiText.T(timing) : StatusText(row.Status);
         var when = UiText.T(timing);
-        var stateText = status == when ? status : status + " · " + when;
-        stateText += " · " + UiText.T(readiness);
+        var stateText = detailed ? UiText.T(AutomationDashboardPolicy.GetStateLabel(row.Section)) :
+            (status == when ? status : status + " · " + when) + " · " + UiText.T(readiness);
         var wip = row.Maturity == "WIP";
         var wipLabel = UiText.T("WIP");
         var wipWidth = MathF.Ceiling(MaterialText.Measure(wipLabel).X + 12 * UIConstants.Scale);
@@ -1324,7 +1349,15 @@ public class MainWindow : Window, IDisposable
             if (statusSplit) ImGui.EndTable();
         }
         if (split) ImGui.EndTable();
-        ImGui.TableSetColumnIndex(2);
+        if (detailed)
+        {
+            ImGui.TableSetColumnIndex(3);
+            UIConstants.WrappedText(UIConstants.Metadata, row.Feature?.CadenceLabel ?? "On demand");
+            ImGui.TableSetColumnIndex(4);
+            UIConstants.WrappedText(UIConstants.Metadata, dependencySummary.Checks.Count == 0 ? "Ready" : dependencySummary.Label);
+            if (ImGui.IsItemHovered()) UiGui.SetTooltip(UiText.T(dependencySummary.Tooltip));
+        }
+        ImGui.TableSetColumnIndex(detailed ? 5 : 2);
         var available = ImGui.GetContentRegionAvail().X;
         var gap = ImGui.GetStyle().ItemSpacing.X;
         var runMeasure = UIConstants.ButtonWidth(row.ButtonLabel);
