@@ -1,4 +1,4 @@
-## 2026-12-26 - Beastmaster Mini and dashboard (3.2.0.0)
+2026-12-26 - 3.2.0.0 - Beastmaster Mini and dashboard
 
 - **Updated Beastmaster Mini.** Run status and commands lead the window, with training progress and artwork below.
 - **Updated Overview.** Dashboard groups related activity, progress, and actions into fewer rows.
