@@ -20,6 +20,7 @@ namespace VERMAXION
     internal sealed class TestCommandManager
     {
         public System.Func<string, bool>? OnCommand { get; set; }
+        public System.Collections.Generic.Dictionary<string, object> Commands { get; } = new();
         public bool ProcessCommand(string command) => OnCommand?.Invoke(command) ?? false;
     }
 
@@ -69,5 +70,5 @@ namespace VERMAXION
         }
     }
 
-    internal sealed record TestInstalledPlugin(string InternalName, bool IsLoaded);
+    internal sealed record TestInstalledPlugin(string InternalName, bool IsLoaded, string Name = "");
 }

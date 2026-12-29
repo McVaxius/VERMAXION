@@ -94,6 +94,19 @@ public sealed class TaskDependencyPolicyTests
         Load("BossModReborn", "BMRVariantLoader");
         inventory.Functions[companion] = () => true;
         ExpectAdmitted();
+        var loader = InventoryPlugin.Create("BMRVariantLoader", true);
+        var alias = InventoryPlugin.Create("BossModReborn", true, "Boss Mod Reborn (GMC)");
+        inventory.BundledBackend = new object();
+        inventory.Plugins = [loader, alias];
+        ExpectAdmitted();
+        inventory.Plugins = [loader];
+        ExpectAdmitted();
+        inventory.Plugins = [loader, alias, InventoryPlugin.Create("GodMod", true)];
+        ExpectBlocker("Multiple BossMod hosts");
+        inventory.BundledBackend = null;
+        inventory.Plugins = [loader, alias];
+        ExpectBlocker("bundled BossModReborn backend is not ready");
+        Load("BossModReborn", "BMRVariantLoader");
         inventory.Functions[companion] = () => false;
         ExpectBlocker("God Mod Companion is not ready");
         inventory.Functions.Remove(companion);
@@ -331,6 +344,7 @@ public sealed class TaskDependencyPolicyTests
     {
         public host::Dalamud.Plugin.IExposedPlugin[] Plugins { get; set; } = [];
         public Dictionary<string, Func<bool>> Functions { get; } = [];
+        public object? BundledBackend { get; set; }
         internal int ProviderProbes { get; private set; }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -342,6 +356,12 @@ public sealed class TaskDependencyPolicyTests
             }
             if (method?.Name == "GetIpcSubscriber" && args is [string channel])
             {
+                if (channel == "BMRVariantLoader.Suite.GetBundledBackend.v1")
+                {
+                    var handle = DispatchProxy.Create<host::Dalamud.Plugin.Ipc.ICallGateSubscriber<object?>, BackendIpc>();
+                    ((BackendIpc)(object)handle).Read = () => BundledBackend;
+                    return handle;
+                }
                 var ipc = DispatchProxy.Create<host::Dalamud.Plugin.Ipc.ICallGateSubscriber<bool>, BooleanIpc>();
                 var subscriber = (BooleanIpc)(object)ipc;
                 subscriber.HasFunction = () =>
@@ -360,6 +380,18 @@ public sealed class TaskDependencyPolicyTests
         }
     }
 
+    public class BackendIpc : DispatchProxy
+    {
+        public Func<object?> Read { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_HasFunction" => true,
+            "InvokeFunc" => Read(),
+            _ => throw new InvalidOperationException("Unexpected combat backend IPC access."),
+        };
+    }
+
     public class BooleanIpc : DispatchProxy
     {
         public Func<bool> HasFunction { get; set; } = null!;
@@ -376,13 +408,15 @@ public sealed class TaskDependencyPolicyTests
     public class InventoryPlugin : DispatchProxy
     {
         public string InternalName { get; set; } = "";
+        public string Name { get; set; } = "";
         public bool IsLoaded { get; set; }
 
-        public static host::Dalamud.Plugin.IExposedPlugin Create(string name, bool loaded)
+        public static host::Dalamud.Plugin.IExposedPlugin Create(string name, bool loaded, string? displayName = null)
         {
             var plugin = DispatchProxy.Create<host::Dalamud.Plugin.IExposedPlugin, InventoryPlugin>();
             var inventory = (InventoryPlugin)(object)plugin;
             inventory.InternalName = name;
+            inventory.Name = displayName ?? name;
             inventory.IsLoaded = loaded;
             return plugin;
         }
@@ -390,6 +424,7 @@ public sealed class TaskDependencyPolicyTests
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
             "get_InternalName" => InternalName,
+            "get_Name" => Name,
             "get_IsLoaded" => IsLoaded,
             _ => throw new InvalidOperationException("Unexpected installed-plugin access."),
         };

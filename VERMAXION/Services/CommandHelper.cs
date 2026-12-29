@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 
@@ -12,6 +13,13 @@ public static class CommandHelper
     {
         try
         {
+            var name = command.AsSpan().TrimStart();
+            var delimiter = name.IndexOfAny(' ', '\t');
+            if (delimiter >= 0) name = name[..delimiter];
+            if (name.Equals("/rotation", StringComparison.OrdinalIgnoreCase))
+                return Plugin.PluginInterface.InstalledPlugins.Any(plugin => plugin.IsLoaded && plugin.InternalName == "RotationSolver")
+                    && Plugin.CommandManager.Commands.ContainsKey("/rotation") && Plugin.CommandManager.ProcessCommand(command);
+
             Plugin.Log.Debug($"[CommandHelper] Sending command: {command}");
             
             if (Plugin.CommandManager.ProcessCommand(command))

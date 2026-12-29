@@ -278,10 +278,13 @@ namespace VERMAXION.Tests
         }
 
         [Theory]
-        [InlineData("available")]
-        [InlineData("unavailable")]
-        [InlineData("error")]
-        public void NativeCancellationIsBestEffortAndOnlyOccursOncePerLease(string commandState)
+        [InlineData("available", false)]
+        [InlineData("unavailable", false)]
+        [InlineData("error", false)]
+        [InlineData("available", true)]
+        [InlineData("unregistered", true)]
+        [InlineData("unloaded", true)]
+        public void NativeCancellationIsBestEffortAndOnlyOccursOncePerLease(string commandState, bool bundledOnly)
         {
             var ipc = Plugin.PluginInterface;
             var previousInventory = ipc.InstalledPlugins;
@@ -301,16 +304,20 @@ namespace VERMAXION.Tests
                     ["MovementStopped"] = true, ["RequiresNativeMovement"] = false,
                     ["Rotation"] = BeastmasterCombat.RotationName, ["Error"] = "",
                 };
-                ipc.InstalledPlugins = [new("BossModReborn", true), new("BMRVariantLoader", true), new("RotationSolver", true)];
+                var bundled = new object();
+                ipc.InstalledPlugins = [new("BossModReborn", true, bundledOnly ? "Boss Mod Reborn (GMC)" : ""), new("BMRVariantLoader", true), new("RotationSolver", commandState != "unloaded")];
+                if (commandState != "unregistered") Plugin.CommandManager.Commands.Add("/rotation", new object());
                 ECommons.Reflection.DalamudReflector.PluginInstances = new Dictionary<string, object?>
-                    { ["BossModReborn"] = new object() };
-                ipc.IpcHasFunction = name => name.StartsWith(BeastmasterCombat.IpcPrefix, StringComparison.Ordinal)
-                    ? true : throw new InvalidOperationException("Unexpected provider inspection " + name);
+                    { ["BossModReborn"] = bundledOnly ? null : new object() };
+                ipc.IpcHasFunction = name => name == BeastmasterCombat.BundledBackendIpc ? bundledOnly
+                    : name.StartsWith(BeastmasterCombat.IpcPrefix, StringComparison.Ordinal)
+                        ? true : throw new InvalidOperationException("Unexpected provider inspection " + name);
                 ipc.IpcHasAction = name => throw new InvalidOperationException("Unexpected action inspection " + name);
                 ipc.IpcCall = (name, args) =>
                 {
                     switch (name)
                     {
+                        case BeastmasterCombat.BundledBackendIpc: return bundled;
                         case BeastmasterCombat.IpcPrefix + "State.v1": return state.ToString();
                         case BeastmasterCombat.IpcPrefix + "Control.v2":
                             state["Owner"] = (string)args[0]!;
@@ -343,6 +350,8 @@ namespace VERMAXION.Tests
                     .GetNestedType("NativeProvider", BindingFlags.NonPublic)!, nonPublic: true)!;
                 var combat = new BeastmasterCombat(provider);
                 Assert.True(BeastmasterCombat.CanStart(provider, out var error), error);
+                if (bundledOnly)
+                    Assert.Same(bundled, provider.Read().Provider);
                 Assert.Empty(commands);
                 Assert.True(combat.TryPrepare(1, 2, out _, out _, out error), error);
                 Assert.True(combat.TryPrepare(1, 2, out _, out _, out error), error);
@@ -354,14 +363,15 @@ namespace VERMAXION.Tests
                 Assert.True(state.Value<bool>("UseScriptedFamiliars"));
                 Assert.True(combat.TryRelease(out error), error);
                 Assert.True(combat.TryRelease(out error), error);
-                Assert.Equal(new[] { "/rotation cancel" }, commands);
+                var expectedCommands = commandState is "unregistered" or "unloaded" ? 0 : 1;
+                Assert.Equal(Enumerable.Repeat("/rotation cancel", expectedCommands), commands);
                 Assert.False(combat.OwnsState);
                 Assert.Null(state.Value<string>("Owner"));
                 Assert.False(state.Value<bool>("Active"));
                 Assert.False(state.Value<bool>("AllowAttacks"));
                 Assert.True(combat.TryActivate(out error), error);
                 Assert.True(combat.TryRelease(out error), error);
-                Assert.Equal(new[] { "/rotation cancel", "/rotation cancel" }, commands);
+                Assert.Equal(Enumerable.Repeat("/rotation cancel", expectedCommands * 2), commands);
                 Assert.All(ownersAtCancellation, owner => Assert.Null(owner));
             }
             finally
@@ -372,6 +382,7 @@ namespace VERMAXION.Tests
                 ipc.IpcHasFunction = previousFunctions;
                 ipc.IpcHasAction = previousActions;
                 Plugin.CommandManager.OnCommand = previousCommand;
+                Plugin.CommandManager.Commands.Remove("/rotation");
             }
         }
 

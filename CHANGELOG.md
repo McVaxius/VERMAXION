@@ -1,3 +1,8 @@
+2026-12-29 - 3.2.0.1 - Crewcible with God Mod Companion
+
+- **Fixed Crewcible startup with God Mod Companion.** VERMAXION uses GMC's live bundled BossMod Reborn backend and counts its discovery entry as the same provider. The conflict warning still applies when two combat backends are active.
+- **Fixed missing `/rotation` command messages.** Startup and Crewcible cleanup issue rotation commands only when Rotation Solver Reborn is loaded and the command is registered.
+
 2026-12-26 - 3.2.0.0 - Beastmaster Mini and dashboard
 
 - **Updated Beastmaster Mini.** Run status and commands lead the window, with training progress and artwork below.

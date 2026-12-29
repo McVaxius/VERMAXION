@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -24,6 +25,8 @@ internal interface IBeastmasterCombat
 internal sealed class BeastmasterCombat : IBeastmasterCombat
 {
     internal const string IpcPrefix = "BMRVariantLoader.Crewcible.";
+    internal const string BundledBackendIpc = "BMRVariantLoader.Suite.GetBundledBackend.v1";
+    private const string MissingCompanion = "Enable God Mod Companion for Allied Society and Crewcible.";
     internal const string RotationName = "BMRVariantModulePack.Autorotation.CrewcibleBST";
     internal readonly record struct Target(ulong InstanceId, bool CanPull, uint DamageItem = 0, uint ProtectionItem = 0);
     internal readonly record struct Setup(uint[] Roster, uint[] Trio, uint PreBorrowFamiliar,
@@ -258,11 +261,47 @@ internal sealed class BeastmasterCombat : IBeastmasterCombat
     internal static string Describe(Exception ex)
         => (ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message;
 
+    internal static (string? Name, object? Bundled, string? Blocker) ResolveCombatProvider(
+        IEnumerable<(string InternalName, string Name)> plugins, Func<object?> readBundled)
+    {
+        var companionPresent = false;
+        var aliasPresent = false;
+        string? host = null;
+        const string conflict = "Multiple BossMod hosts are loaded. Enable only GodMod or only BossModReborn.";
+        foreach (var plugin in plugins)
+        {
+            if (plugin.InternalName == "BMRVariantLoader")
+                companionPresent = true;
+            else if (plugin is ("BossModReborn", "Boss Mod Reborn (GMC)"))
+                aliasPresent = true;
+            else if (plugin.InternalName is "GodMod" or "BossModReborn" or "GmcBossMod" or "BossMod")
+            {
+                if (host != null)
+                    return (null, null, conflict);
+                host = plugin.InternalName;
+            }
+        }
+
+        if (!companionPresent)
+            return (null, null, MissingCompanion);
+
+        object? bundled;
+        try { bundled = readBundled(); }
+        catch { bundled = null; }
+        if (bundled != null)
+            return host == null ? ("BMRVariantLoader", bundled, null) : (null, null, conflict);
+        if (host is "GodMod" or "BossModReborn" or "GmcBossMod")
+            return (host, null, null);
+        return (null, null, aliasPresent
+            ? "God Mod Companion's bundled BossModReborn backend is not ready."
+            : "Enable GodMod or BossModReborn alongside God Mod Companion.");
+    }
+
     private static void RequireNativeController()
     {
         var controller = Plugin.PluginInterface.InstalledPlugins.FirstOrDefault(candidate => candidate.InternalName == "BMRVariantLoader");
         if (controller == null)
-            throw new InvalidOperationException("Install God Mod Companion for Beastmaster combat.");
+            throw new InvalidOperationException("God Mod Companion (BMRVariantLoader) is not installed. Install it for Beastmaster combat.");
         if (!controller.IsLoaded)
             throw new InvalidOperationException("BMRVariantLoader is installed but not loaded. Enable it and resolve any plugin loading errors before starting Beastmaster.");
     }
@@ -281,15 +320,17 @@ internal sealed class BeastmasterCombat : IBeastmasterCombat
         public State Read()
         {
             var ipc = Plugin.PluginInterface;
-            var plugins = ipc.InstalledPlugins;
-            var godModLoaded = plugins.Any(candidate => candidate.IsLoaded && candidate.InternalName == "GodMod");
-            var rebornLoaded = plugins.Any(candidate => candidate.IsLoaded && candidate.InternalName == "BossModReborn");
-            if (godModLoaded && rebornLoaded || plugins.Any(candidate => candidate.IsLoaded && candidate.InternalName == "BossMod"))
-                throw new InvalidOperationException("Multiple BossMod hosts are loaded. Enable only GodMod or only BossModReborn.");
-            if (!godModLoaded && !rebornLoaded)
-                throw new InvalidOperationException("Enable GodMod or BossModReborn alongside God Mod Companion.");
-            RequireNativeController();
-            var host = ReadPlugin(godModLoaded ? "GodMod" : "BossModReborn", out _);
+            var selection = ResolveCombatProvider(ipc.InstalledPlugins.Where(plugin => plugin.IsLoaded)
+                .Select(plugin => (plugin.InternalName, plugin.Name)), () =>
+            {
+                var subscriber = ipc.GetIpcSubscriber<object?>(BundledBackendIpc);
+                return subscriber.HasFunction ? subscriber.InvokeFunc() : null;
+            });
+            if (selection.Blocker == MissingCompanion)
+                RequireNativeController();
+            if (selection.Blocker != null)
+                throw new InvalidOperationException(selection.Blocker);
+            var host = selection.Bundled ?? ReadPlugin(selection.Name!, out _);
             if (!ipc.GetIpcSubscriber<string>(IpcPrefix + "State.v1").HasFunction ||
                 !ipc.GetIpcSubscriber<string, bool, bool, bool, bool, string>(IpcPrefix + "Control.v2").HasFunction ||
                 !ipc.GetIpcSubscriber<string, string>(IpcPrefix + "Release.v1").HasFunction ||
@@ -325,6 +366,9 @@ internal sealed class BeastmasterCombat : IBeastmasterCombat
             => Plugin.PluginInterface.GetIpcSubscriber<string, string>(IpcPrefix + "Release.v1").InvokeFunc(owner);
         public string Prepare(string owner, uint board, uint battle)
             => Plugin.PluginInterface.GetIpcSubscriber<string, uint, uint, string>(IpcPrefix + "Prepare.v1").InvokeFunc(owner, board, battle);
-        public bool CancelRotation() => Plugin.CommandManager.ProcessCommand("/rotation cancel");
+        public bool CancelRotation()
+            => Plugin.PluginInterface.InstalledPlugins.Any(plugin => plugin.IsLoaded && plugin.InternalName == "RotationSolver")
+               && Plugin.CommandManager.Commands.ContainsKey("/rotation")
+               && Plugin.CommandManager.ProcessCommand("/rotation cancel");
     }
 }

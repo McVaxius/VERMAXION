@@ -2212,14 +2212,18 @@ public sealed class BeastmasterRouteLifecycleTests
     public void BothMovementProvidersRequireOneNativeBmrActionOwner()
     {
         using var host = new HostFixture();
-        var conflictingBossMod = DispatchProxy.Create<host::Dalamud.Plugin.IExposedPlugin, HostProxy>();
-        ((HostProxy)(object)conflictingBossMod).Handler = (method, _) => method.Name switch
+        static host::Dalamud.Plugin.IExposedPlugin LoadedHost(string name)
         {
-            "get_IsLoaded" => true,
-            "get_InternalName" => "BossMod",
-            _ => throw new InvalidOperationException("Unexpected plugin inventory read: " + method.Name),
-        };
-        host.InstalledPlugins = [conflictingBossMod];
+            var plugin = DispatchProxy.Create<host::Dalamud.Plugin.IExposedPlugin, HostProxy>();
+            ((HostProxy)(object)plugin).Handler = (method, _) => method.Name switch
+            {
+                "get_IsLoaded" => true,
+                "get_InternalName" or "get_Name" => name,
+                _ => throw new InvalidOperationException("Unexpected plugin inventory read: " + method.Name),
+            };
+            return plugin;
+        }
+        host.InstalledPlugins = [LoadedHost("GodMod"), LoadedHost("BossMod")];
         var readiness = ServiceType.GetMethod("CanStartCombat", Static)!;
         object?[] minerva = [new live::VERMAXION.Beastmaster.BeastmasterSettings
             { CombatProvider = live::VERMAXION.Beastmaster.BeastmasterCombatProvider.Minerva }, null];
